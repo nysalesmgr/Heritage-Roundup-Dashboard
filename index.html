@@ -4030,30 +4030,29 @@ function rmsMatchArea(areas, unit){
   const partial = areas.filter(x => { const n = rmsNorm(x.name); return n.length >= 2 && (n.endsWith(u) || u.endsWith(n)); });
   return partial.length === 1 ? partial[0] : null;
 }
-// An apartment booked by the room: "152 3R" (NY) has rooms "152 3RL" / "152 3RR"; "922 105" has "922 105L" / "922 105R".
-// Counts only when both rooms exist and the apartment itself isn't a bookable unit (missing or inactive in RMS).
+// An apartment booked by the room. "152 3R" (NY) has rooms "152 3RL" / "152 3RR"; "922 105" has "922 105L" / "922 105R";
+// "143 3" (a 3-bedroom) has "143 3FL" / "143 3RL" / "143 3RR". The rooms are the active units named <apt> + L/R or
+// <apt> + one letter + L/R. Counts only when the apartment itself isn't a bookable unit (missing or inactive in RMS).
 function rmsAptRooms(all, unit){
   const u = rmsNorm(unit);
   if(!u || !all || !all.length) return null;
-  const L = all.find(x => rmsNorm(x.name) === u + 'l' && !x.inactive);
-  const R = all.find(x => rmsNorm(x.name) === u + 'r' && !x.inactive);
-  if(!L || !R) return null;
   const whole = all.find(x => rmsNorm(x.name) === u);
   if(whole && !whole.inactive) return null;
-  return { L, R };
+  const list = all.filter(x => !x.inactive && rmsNorm(x.name).startsWith(u) && /^[a-z]?[lr]$/.test(rmsNorm(x.name).slice(u.length)))
+    .sort((x,y) => String(x.name).localeCompare(String(y.name), undefined, { numeric:true }));
+  // Without an apartment record in RMS, only count it when there really are several rooms
+  if(!list.length || (!whole && list.length < 2)) return null;
+  const L = list.find(x => rmsNorm(x.name) === u + 'l'), R = list.find(x => rmsNorm(x.name) === u + 'r');
+  return { list, L, R };
 }
-// Which room of the apartment this applicant should get: the second person on a form, or someone whose
-// room-mate already has the L room, gets R; everyone else gets L. Falls back to the other room if it's taken.
+// Which room of the apartment this applicant should get: the first free room that no linked room-mate already has;
+// the second person on a form takes the next one. Returns null when none is free.
 function rmsPickAptRoom(a, rooms, free){
   const isFree = r => free.some(x => String(x.id) === String(r.id));
   const mates = getLinkedRefs(a.ref_number).map(r => apps.find(x=>x.ref_number===r)).filter(Boolean);
-  const mateInL = mates.some(m => rmsNorm(rmsDashboardUnit(m)) === rmsNorm(rooms.L.name));
-  const mateInR = mates.some(m => rmsNorm(rmsDashboardUnit(m)) === rmsNorm(rooms.R.name));
-  const preferR = !!a._parent_ref || mateInL;
-  const first = preferR ? rooms.R : rooms.L, other = preferR ? rooms.L : rooms.R;
-  if(isFree(first)) return first;
-  if(!mateInL && !mateInR && isFree(other)) return other;
-  return null;
+  const taken = new Set(mates.map(m => rmsNorm(rmsDashboardUnit(m))));
+  const cands = rooms.list.filter(r => isFree(r) && !taken.has(rmsNorm(r.name)));
+  return (a._parent_ref && cands.length > 1) ? cands[1] : (cands[0] || null);
 }
 let rmsAreaCache = {}; // "<client>|<propertyId>" -> all areas for that property
 let rmsAreaCacheTime = Date.now();
@@ -4127,12 +4126,12 @@ async function rmsLoadAreas(){
       areaSel.value = String(room.id);
       const mate = getLinkedRefs(a.ref_number).map(r=>apps.find(x=>x.ref_number===r))
         .find(x => x && !getNYData(x.ref_number).reservation_no && rmsNorm(rmsDashboardUnit(x)) === rmsNorm(unit));
-      const otherRoom = room === rooms.L ? rooms.R : rooms.L;
+      const otherRoom = rooms.list.find(r => r !== room && areas.some(x => String(x.id) === String(r.id)));
       rmsUnitHint(`✓ Dashboard unit "${unit}" → room ${room.name}`
-        + (mate ? ` · ${mate.first_name||''} ${mate.last_name||''} → ${otherRoom.name} (second booking)` : '')
+        + (mate && otherRoom ? ` · ${mate.first_name||''} ${mate.last_name||''} → ${otherRoom.name} (second booking)` : '')
         + ' — free for these dates.', '#15803d');
     } else if(rooms){
-      rmsUnitHint(`⚠️ Dashboard unit "${unit}" — rooms ${rooms.L.name} / ${rooms.R.name} aren't free for these dates. Pick a unit.`, '#b45309');
+      rmsUnitHint(`⚠️ Dashboard unit "${unit}" — rooms ${rooms.list.map(r=>r.name).join(' / ')} aren't free for these dates. Pick a unit.`, '#b45309');
     } else if(match){
       areaSel.value = String(match.id);
       rmsUnitHint(`✓ Matched dashboard unit "${unit}" — available for these dates.`, '#15803d');
@@ -4243,7 +4242,7 @@ async function rmsLoadCategories(){
       try{
         const all = await areasP;
         const rooms = rmsAptRooms(all, unit);
-        const match = rooms ? rooms.L : rmsMatchArea(all, unit);
+        const match = rooms ? rooms.list[0] : rmsMatchArea(all, unit);
         if(match && [...catSel.options].some(o=>o.value===String(match.categoryId))){
           catSel.value = String(match.categoryId);
           await rmsLoadAreas();
@@ -4424,6 +4423,23 @@ async function rmsCreateReservation(){
 
     // Two people on one booking engine form, booked into a two-bedroom: each gets their own room (L / R)
     const areaName = document.getElementById('rms-area').selectedOptions[0]?.textContent || '';
+    // Dashboard unit is an apartment booked by the room ("143 3", "152 3R"): this person gets the chosen room and a linked
+    // room-mate with the same apartment gets the next free room (their own booking)
+    {
+      const aptRooms = rmsAptRooms(await rmsAllAreas(rmsClient, propId).catch(()=>[]), rmsDashboardUnit(a));
+      if(aptRooms && aptRooms.list.some(r => String(r.id) === String(areaId))){
+        const aptUnit = rmsNorm(rmsDashboardUnit(a));
+        let free = [];
+        try{ const res = await rmsCall('/availableAreas', 'POST', { propertyId: parseInt(propId), categoryIds: [...new Set(aptRooms.list.map(r=>r.categoryId))],
+          dateFrom: moveIn + ' 15:00:00', dateTo: moveOut + ' 11:00:00' }, rmsClient); free = Array.isArray(res) ? res : res.result||[]; }catch(e){}
+        const left = aptRooms.list.filter(r => String(r.id) !== String(areaId) && free.some(x => String(x.id) === String(r.id)));
+        setNYData(a.ref_number, { unit: areaName.trim() });
+        for(const r of getLinkedRefs(a.ref_number)){
+          const la = apps.find(x=>x.ref_number===r);
+          if(la && !getNYData(la.ref_number).reservation_no && rmsNorm(rmsDashboardUnit(la)) === aptUnit && left.length) setNYData(la.ref_number, { unit: left.shift().name });
+        }
+      }
+    }
     const roomSide = areaName.trim().match(/^(.*\d[A-Z]?)([LR])$/i);
     // Only a real L / R room pair counts: "235 5R" is a whole apartment (R = rear), so check the other room exists in RMS
     let roomPair = false;
