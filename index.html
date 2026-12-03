@@ -3178,6 +3178,43 @@ function nameFromID(text){
   return { last_name: '', first_name: '' };
 }
 // Driver licence / ID card: "SEX F", "Sex: M", "15 SEX M" …
+// Passport photo page read from its printed labels, for when the code lines at the bottom are cut off or blurred:
+// "Passport No." / "Sex 女/F" / "Nationality 中国/CHINESE" / "Date of expiry 26 3月/MAR 2036", and the first code line
+// (P<CHNCAO<<JIONGYI) for the name. Works line by line, as Google Vision returns each printed line on its own.
+const NATIONALITY_WORDS = { CHINESE:'CHN', CHINA:'CHN', 'HONG KONG':'HKG', MACAO:'MAC', TAIWAN:'TWN', KOREAN:'KOR', 'REPUBLIC OF KOREA':'KOR', JAPANESE:'JPN', JAPAN:'JPN', INDIAN:'IND', INDIA:'IND', VIETNAMESE:'VNM', THAI:'THA', INDONESIAN:'IDN', INDONESIA:'IDN', MALAYSIAN:'MYS', MALAYSIA:'MYS', SINGAPOREAN:'SGP', SINGAPORE:'SGP', PHILIPPINE:'PHL', FILIPINO:'PHL', AMERICAN:'USA', 'UNITED STATES OF AMERICA':'USA', BRITISH:'GBR', 'BRITISH CITIZEN':'GBR', CANADIAN:'CAN', AUSTRALIAN:'AUS', FRENCH:'FRA', GERMAN:'DEU', DEUTSCH:'DEU', ITALIAN:'ITA', ITALIANA:'ITA', SPANISH:'ESP', ESPANOLA:'ESP', MEXICAN:'MEX', MEXICANA:'MEX', BRAZILIAN:'BRA', BRASILEIRA:'BRA', TURKISH:'TUR', 'TURKIYE CUMHURIYETI':'TUR', PAKISTANI:'PAK', BANGLADESHI:'BGD', NEPALESE:'NPL', 'SRI LANKAN':'LKA', MONGOLIAN:'MNG', KAZAKHSTAN:'KAZ', RUSSIAN:'RUS', UKRAINIAN:'UKR', NIGERIAN:'NGA', GHANAIAN:'GHA', KENYAN:'KEN', EGYPTIAN:'EGY', SAUDI:'SAU', EMIRATI:'ARE', ISRAELI:'ISR', COLOMBIAN:'COL', PERUVIAN:'PER', CHILEAN:'CHL', ARGENTINE:'ARG' };
+function passportVisualZone(text){
+  const out = { first_name:'', last_name:'', document_number:'', expiry_date:'', date_of_birth:'', nationality:'', gender:'' };
+  const lines = String(text||'').toUpperCase().split('\n').map(l => l.trim()).filter(Boolean);
+  const after = (re, n=3) => { const i = lines.findIndex(l => re.test(l)); return i < 0 ? [] : lines.slice(i, i + n + 1); };
+  // Name + issuing country from the first code line, even when the second line is missing
+  for(const l of lines){
+    const m = l.replace(/\s+/g,'').replace(/«/g,'<').match(/^P[A-Z<]([A-Z<]{3})([A-Z]+(?:<[A-Z]+)*)<<([A-Z]+(?:<[A-Z]+)*)/);
+    if(m){ out.last_name = m[2].replace(/</g,' '); out.first_name = m[3].replace(/</g,' '); if(MRZ_A3_TO_A2[m[1].replace(/</g,'')]) out.nationality = m[1].replace(/</g,''); break; }
+  }
+  // Country code printed on the page (CHN …), then the nationality word
+  if(!out.nationality){ const c = after(/COUNTRY\s*CODE|CODE\s*OF\s*(ISSUING\s*)?STATE|CODE\s*DU\s*PAYS/).slice(1).find(l => /^[A-Z]{3}$/.test(l) && MRZ_A3_TO_A2[l]); if(c) out.nationality = c; }
+  if(!out.nationality){
+    for(const l of after(/NATIONALITY|NATIONALIT[EÉ]|NACIONALIDAD/)){
+      const w = Object.keys(NATIONALITY_WORDS).sort((a,b) => b.length - a.length).find(k => new RegExp('(^|[^A-Z])' + k + '([^A-Z]|$)').test(l));
+      if(w){ out.nationality = NATIONALITY_WORDS[w]; break; }
+    }
+  }
+  // Sex: "女/F", "M", "F/F", "男/M"
+  for(const l of after(/\bSEX\b|\bSEXE\b|\bSEXO\b|性别/, 2)){
+    const m = l.replace(/^.*?(SEX[EO]?|性别)\b/, '').match(/(?:^|[\/\s:])([MF])(?:$|[\/\s])|^([MF])$/) || l.match(/[男女]\s*\/?\s*([MF])\b/);
+    const g = m && (m[1] || m[2]);
+    if(g){ out.gender = g === 'M' ? 'Male' : 'Female'; break; }
+    if(/女/.test(l)){ out.gender = 'Female'; break; } if(/男/.test(l)){ out.gender = 'Male'; break; }
+  }
+  // Passport number after its label (the word PASSPORT on the next line is skipped)
+  const no = after(/PASSPORT\s*N[O0]|PASSEPORT\s*N|N[O0]\.?\s*OF\s*PASSPORT|PASAPORTE\s*N|护照号码/, 3).slice(1).map(l => l.replace(/\s+/g,'')).find(l => /^(?=.*\d)[A-Z0-9]{7,9}$/.test(l));
+  if(no) out.document_number = no;
+  // Printed dates: "26 3月/MAR 2036", "26 MAR/MARS 2036", "26 FEB 1996"
+  const dateIn = arr => { for(const l of arr){ const m = l.match(/\b(\d{1,2})\s*(?:\d{1,2}\s*月?)?\s*\/?\s*([A-Z]{3})[A-Z]*\b[^0-9]{0,8}(\d{4})\b/); if(m && MON3[m[2]]){ const d = +m[1]; if(d >= 1 && d <= 31) return `${m[3]}-${MON3[m[2]]}-${String(d).padStart(2,'0')}`; } } return ''; };
+  out.expiry_date = dateIn(after(/DATE\s*OF\s*EXPIRY|EXPIRY\s*DATE|DATE\s*D.?EXPIRATION|有效期至/, 2));
+  out.date_of_birth = dateIn(after(/DATE\s*OF\s*BIRTH|DATE\s*DE\s*NAISSANCE|出生日期/, 2));
+  return out;
+}
 function genderFromID(text){
   const m = String(text||'').toUpperCase().match(/\b(?:SEX|GENDER)\s*[:.]?\s*(?:\d{1,2}\s*)?([MF])\b/);
   return m ? (m[1]==='M' ? 'Male' : 'Female') : '';
@@ -3408,6 +3445,11 @@ async function scanPassport(source, ref, manual=false){
     if(!extracted.first_name && !extracted.last_name){ const nm = nameFromID(text); extracted.first_name = nm.first_name; extracted.last_name = nm.last_name; }
     // A US state licence / ID has no nationality on it: use the issuing country (United States) when blank
     if(!extracted.nationality && docType !== 'Passport' && usStateOf(String(text).toUpperCase())) extracted.nationality = 'USA';
+    // Passport whose code lines couldn't be read (cut off / blurred): use the printed labels on the photo page
+    if(docType === 'Passport' && (!extracted.document_number || !extracted.expiry_date || !extracted.gender || !extracted.nationality || !extracted.first_name)){
+      const pv = passportVisualZone(text);
+      ['first_name','last_name','document_number','expiry_date','date_of_birth','nationality','gender'].forEach(k=>{ if(!extracted[k] && pv[k]) extracted[k] = pv[k]; });
+    }
     if(!extracted.document_number || !extracted.expiry_date || !extracted.date_of_birth){
       const idd = idDetailsFromText(text);
       ['document_number','expiry_date','date_of_birth'].forEach(k=>{ if(!extracted[k] && idd[k]) extracted[k] = idd[k]; });
