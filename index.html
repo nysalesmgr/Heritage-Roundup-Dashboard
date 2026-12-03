@@ -4482,10 +4482,11 @@ async function rmsCreateReservation(){
     if(bookingSourceId) shared.bookingSourceId = bookingSourceId;
     if(paymentTerms)    shared[RMS_UDF.paymentTerms] = paymentTerms;
 
-    // Charges go on the main booking only, for the whole unit:
-    // deposit = both monthly rents, commission amount = both commissions
-    const deposit = rentOf(a) + others.reduce((n,o) => n + rentOf(o.la), 0);
-    const commAmt = commAmtOf(a) + others.reduce((n,o) => n + commAmtOf(o.la), 0);
+    // Charges go on the main booking only, for the whole unit. Staff enter the whole apartment's monthly rent on
+    // each linked person's row, so the deposit is that one month's rent (not added up) — e.g. 143 3 = $9,900 —
+    // and the commission is worked out once on it. Falls back to a room-mate's figure if this row has none.
+    const deposit = rentOf(a) || Math.max(0, ...others.map(o => rentOf(o.la)));
+    const commAmt = commAmtOf(a) || Math.max(0, ...others.map(o => commAmtOf(o.la)));
     const commPct = d.incentives || '';
 
     // ── Main booking ──
