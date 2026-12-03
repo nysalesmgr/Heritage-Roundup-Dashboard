@@ -4124,12 +4124,13 @@ async function rmsLoadAreas(){
     const booked = (match || rooms) ? null : rmsPickBookedArea(a, areas);
     if(room){
       areaSel.value = String(room.id);
-      const mate = getLinkedRefs(a.ref_number).map(r=>apps.find(x=>x.ref_number===r))
-        .find(x => x && !getNYData(x.ref_number).reservation_no && rmsNorm(rmsDashboardUnit(x)) === rmsNorm(unit));
-      const otherRoom = rooms.list.find(r => r !== room && areas.some(x => String(x.id) === String(r.id)));
+      // Linked room-mates with the same apartment get the next free rooms, each on their own booking
+      const mates = getLinkedRefs(a.ref_number).map(r=>apps.find(x=>x.ref_number===r))
+        .filter(x => x && !getNYData(x.ref_number).reservation_no && rmsNorm(rmsDashboardUnit(x)) === rmsNorm(unit));
+      const nextRooms = rooms.list.filter(r => r !== room && areas.some(x => String(x.id) === String(r.id)));
       rmsUnitHint(`✓ Dashboard unit "${unit}" → room ${room.name}`
-        + (mate && otherRoom ? ` · ${mate.first_name||''} ${mate.last_name||''} → ${otherRoom.name} (second booking)` : '')
-        + ' — free for these dates.', '#15803d');
+        + mates.map((m,i) => nextRooms[i] ? ` · ${m.first_name||''} ${m.last_name||''} → ${nextRooms[i].name}` : ` · ⚠️ no free room left for ${m.first_name||''} ${m.last_name||''}`).join('')
+        + (mates.length ? ' (own bookings)' : '') + ' — free for these dates.', '#15803d');
     } else if(rooms){
       rmsUnitHint(`⚠️ Dashboard unit "${unit}" — rooms ${rooms.list.map(r=>r.name).join(' / ')} aren't free for these dates. Pick a unit.`, '#b45309');
     } else if(match){
@@ -4375,8 +4376,7 @@ async function rmsUploadDocs(client, resId, app){
 
 // The linked applicant who gets their own (second) booking, with their unit resolved in RMS.
 // Returns null when there's no linked applicant, or when they share the main unit (one booking).
-async function rmsSecondBooking(client, propId, main, mainAreaId){
-  const ref = getLinkedRefs(main.ref_number)[0];
+async function rmsSecondBooking(client, propId, main, mainAreaId, ref = getLinkedRefs(main.ref_number)[0]){
   const la = ref ? apps.find(x=>x.ref_number===ref) : null;
   if(!la) return null;
   if(getNYData(la.ref_number).reservation_no) return null; // already booked in RMS (e.g. applied first through Formsite)
@@ -4461,8 +4461,15 @@ async function rmsCreateReservation(){
 
     if(roomSide && roomPair && rmsNorm(rmsDashboardUnit(a)) === rmsNorm(roomSide[1])) setNYData(a.ref_number, { unit: areaName.trim() });
 
-    // Linked applicant in a different unit → a second booking (checked before anything is created)
-    const second = await rmsSecondBooking(rmsClient, propId, a, areaId);
+    // Linked applicants in a different unit → their own bookings (checked before anything is created).
+    // Usually one (a pair); a 3-bedroom shared by three linked people gives two more.
+    const others = [];
+    for(const r of getLinkedRefs(a.ref_number)){
+      const o = await rmsSecondBooking(rmsClient, propId, a, areaId, r);
+      if(o && !others.some(x => String(x.area.id) === String(o.area.id))) others.push(o);
+      else if(o) throw new Error(`${o.la.first_name||''} ${o.la.last_name||''} has the same room (${o.area.name}) as another linked applicant — set different rooms first.`);
+    }
+    const second = others[0] || null, extra = others.slice(1);
 
     // Shared values (same on both bookings), per the NY Sales RMS field list
     const leadSource = d.lead_source || a.formsite_source || '';
@@ -4477,8 +4484,8 @@ async function rmsCreateReservation(){
 
     // Charges go on the main booking only, for the whole unit:
     // deposit = both monthly rents, commission amount = both commissions
-    const deposit = rentOf(a) + (second ? rentOf(second.la) : 0);
-    const commAmt = commAmtOf(a) + (second ? commAmtOf(second.la) : 0);
+    const deposit = rentOf(a) + others.reduce((n,o) => n + rentOf(o.la), 0);
+    const commAmt = commAmtOf(a) + others.reduce((n,o) => n + commAmtOf(o.la), 0);
     const commPct = d.incentives || '';
 
     // ── Main booking ──
@@ -4523,6 +4530,21 @@ async function rmsCreateReservation(){
       }
     }
 
+    // Third (and further) linked room-mates: own booking each, Adults 1, no charges
+    const extraDone = [];
+    for(const o of extra){
+      try{
+        const g = await rmsSearchOrCreateGuest(rmsClient, o.la, idTypeOf(o.la));
+        const r = await rmsCall('/reservations', 'POST', { guestId: g, categoryId: o.area.categoryId, areaId: o.area.id,
+          arrivalDate: o.stay.moveIn + ' 15:00:00', departureDate: o.stay.moveOut + ' 11:00:00', adults: 1, ...shared }, rmsClient);
+        const id = r.id || r.reservationId;
+        if(id){ setNYData(o.la.ref_number, { reservation_no: String(id) }); extraDone.push({ ...o, guestId: g, resId: id }); }
+      }catch(e){
+        toast(`⚠️ Booking for ${o.la.first_name||''} ${o.la.last_name||''} failed: ${e.message.slice(0,120)}`);
+        console.error('Extra booking failed:', e);
+      }
+    }
+
     // Documents: everyone's go onto one booking — the L room when the pair has L / R, otherwise the main booking
     toast('Uploading documents to RMS…');
     const docRes = (roomSide && roomPair && roomSide[2].toUpperCase()==='R' && resId2) ? resId2 : resId;
@@ -4530,7 +4552,8 @@ async function rmsCreateReservation(){
     const sharedLa = second ? null : getLinkedRefs(a.ref_number).map(r=>apps.find(x=>x.ref_number===r))
       .find(x => x && !getNYData(x.ref_number).reservation_no && rmsNorm(rmsDashboardUnit(x)) === rmsNorm(rmsDashboardUnit(a)));
     const n1 = await rmsUploadDocs(rmsClient, docRes, a);
-    const n2 = second ? await rmsUploadDocs(rmsClient, docRes, second.la) : sharedLa ? await rmsUploadDocs(rmsClient, docRes, sharedLa) : 0;
+    let n2 = second ? await rmsUploadDocs(rmsClient, docRes, second.la) : sharedLa ? await rmsUploadDocs(rmsClient, docRes, sharedLa) : 0;
+    for(const o of extraDone) n2 += await rmsUploadDocs(rmsClient, docRes, o.la);
 
     // Both people listed as guests on that booking (the other person added as a secondary guest)
     try{
@@ -4542,6 +4565,8 @@ async function rmsCreateReservation(){
         if(la){ other = await rmsSearchOrCreateGuest(rmsClient, la, idTypeOf(la)); setNYData(la.ref_number, { reservation_no: String(resId) }); }
       }
       if(other) await rmsCall(`/reservations/${docRes}/addGuest?guestId=${parseInt(other)}`, 'PUT', {}, rmsClient);
+      // Further room-mates are listed as guests on the same booking too
+      for(const o of extraDone) await rmsCall(`/reservations/${docRes}/addGuest?guestId=${parseInt(o.guestId)}`, 'PUT', {}, rmsClient);
       // The L booking's main guest carries the other person's ID details
       if(other){
         const lGuest = (second && resId2 && docRes !== resId) ? g2 : guestId;
@@ -4551,7 +4576,7 @@ async function rmsCreateReservation(){
       }
     }catch(e){ console.warn('Add secondary guest failed:', e.message); toast('⚠️ Booking created, but the second guest could not be added — add them in RMS'); }
     toast(resId2
-      ? `✓ Bookings ${resId} (main) and ${resId2} created — ${n1+n2} document(s) uploaded`
+      ? `✓ Bookings ${resId} (main), ${[resId2, ...extraDone.map(o=>o.resId)].join(', ')} created — ${n1+n2} document(s) uploaded`
       : `✓ Booking ${resId} created${sharedLa ? ' for both people' : ''} — ${n1+n2} document(s) uploaded`);
     // Both rows now show the RMS unit they were booked into
     if(sharedLa && areaName.trim()){ setNYData(a.ref_number, { unit: areaName.trim() }); setNYData(sharedLa.ref_number, { unit: areaName.trim() }); }
