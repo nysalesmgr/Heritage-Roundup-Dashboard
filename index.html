@@ -3112,8 +3112,18 @@ function usLicenceFallback(T, out){
     });
     const dateLike = t => /^\d{8}$/.test(t) && dates.some(d=>{ const [y,m,dd]=d.split('-'); return t===m+dd+y; });
     const zipLike = t => /^\d{5}$/.test(t);
+    // Best guesses first: the number printed after the licence-number field code "4d" (OCR often reads it "Ad"/"4D"),
+    // then numbers printed with dashes (Florida: S123-456-78-901-2) — so an audit / inventory number of the same
+    // shape elsewhere on the card isn't picked by mistake
+    const marked = [], dashed = [];
+    T.split('\n').forEach(line=>{
+      const m = line.trim().match(/^(?:4D|AD|4O|DLN|DL)\s*[:#]?\s*([A-Z0-9][A-Z0-9 -]{5,24})$/);
+      if(m) marked.push(m[1].replace(/[\s-]/g,''));
+      (line.match(/\b[A-Z0-9]+(?:-[A-Z0-9]+){2,}\b/g)||[]).forEach(t => dashed.push(t.replace(/-/g,'')));
+    });
     for(const re of US_DL_FORMATS[state]){
-      const hit = toks.flat().find(t => re.test(t) && /\d/.test(t) && !dateLike(t) && !zipLike(t) && !/^(19|20)\d{2}$/.test(t));
+      const ok = t => re.test(t) && /\d/.test(t) && !dateLike(t) && !zipLike(t) && !/^(19|20)\d{2}$/.test(t);
+      const hit = marked.find(ok) || dashed.find(ok) || toks.flat().find(ok);
       if(hit){ out.document_number = hit; break; }
     }
   }
@@ -3217,7 +3227,8 @@ function passportVisualZone(text){
   return out;
 }
 function genderFromID(text){
-  const m = String(text||'').toUpperCase().match(/\b(?:SEX|GENDER)\s*[:.]?\s*(?:\d{1,2}\s*)?([MF])\b/);
+  // "SEX F", "GENDER: M", and a licence field number stuck to the label ("15SEX F")
+  const m = String(text||'').toUpperCase().match(/(?:^|[^A-Z])(?:SEX|GENDER)\s*[:.]?\s*(?:\d{1,2}\s*)?([MF])\b/);
   return m ? (m[1]==='M' ? 'Male' : 'Female') : '';
 }
 
