@@ -154,6 +154,7 @@ td{padding:11px 14px;font-size:13px;vertical-align:middle;white-space:nowrap}
 .tc-scroll{overflow-x:auto}
 .grp-tag{display:inline-block;margin-top:4px;font-size:10.5px;font-weight:700;color:var(--g);background:color-mix(in srgb,var(--g) 12%,transparent);border:1px solid color-mix(in srgb,var(--g) 45%,transparent);border-radius:10px;padding:1px 8px;cursor:pointer;white-space:nowrap}
 .grp-tag:hover{background:var(--g);color:#fff}
+tr.grp-start > td{border-top:2px solid #7c3aed}
 #group-filter-bar{margin:0 0 10px;padding:8px 12px;border-radius:8px;background:var(--card);border:1px solid var(--border);font-size:12.5px}
 #group-filter-bar button{margin-left:10px;border:1px solid var(--navy);background:none;color:var(--navy);border-radius:5px;padding:2px 10px;cursor:pointer;font-size:12px}
 .copy-row-btn{border:1px solid var(--border);background:var(--card);color:var(--navy);border-radius:6px;padding:4px 9px;font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap;font-family:Inter,sans-serif}
@@ -1933,7 +1934,7 @@ async function copyAppRow(btn){
 }
 function appRow(a, showReservation=false, groups=linkedGroups()){
   const g = groups[a.ref_number];
-  return `<tr onclick="openPanel('${escJs(a.ref_number)}')" style="cursor:pointer${g ? `;box-shadow:inset 4px 0 0 ${g.colour}` : ''}">
+  return `<tr class="${g ? 'grp-row' : ''}" data-grp="${g ? esc(g.id) : ''}" onclick="openPanel('${escJs(a.ref_number)}')" style="cursor:pointer${g ? `;box-shadow:inset 4px 0 0 ${g.colour}` : ''}">
     <td><button class="copy-row-btn" title="Copy this row to paste into an email" onclick="event.stopPropagation();copyAppRow(this)">📋 Copy</button></td>
     <td><span class="td-date">${fmtDate(a.created_at)}</span></td>
     <td>${badge(a.status)}</td>
@@ -2421,7 +2422,7 @@ function applicationsPageRows(){
 // ── LINKED GROUPS ─────────────────────────────────────────
 // Everyone joined by links (pairs, triples, fours…) is one group, with its own colour and a short name
 // (the shared apartment, e.g. "143 3" for 143 3FL / 3RL / 3RR, or a surname when there's no unit yet).
-const GROUP_COLOURS = ['#2563eb','#16a34a','#d97706','#9333ea','#db2777','#0891b2','#65a30d','#dc2626','#4f46e5','#ca8a04','#0d9488','#c026d3'];
+const GROUP_COLOUR = '#7c3aed';   // one colour (purple) for every group
 let groupFilter = null;           // group id shown on its own, or null for everyone
 function linkedGroups(){
   const parent = {};
@@ -2442,7 +2443,7 @@ function linkedGroups(){
       if(/\d/.test(pre)) label = pre.trim();
     }
     if(!label) label = (people[0] && people[0].last_name) || members[0];
-    const g = { id: members[0], members, label, colour: GROUP_COLOURS[i % GROUP_COLOURS.length] };
+    const g = { id: members[0], members, label, colour: GROUP_COLOUR };
     members.forEach(r => out[r] = g);
   });
   return out;
@@ -2506,6 +2507,9 @@ function renderTable(){
     <th>Monthly Rent</th><th>VMU Date</th><th>IPT Date</th><th>VMU/IPT Remarks</th><th>FOMO!</th><th>Student Status</th><th>Prev. Accommodation</th><th>Commission %</th><th>Commission Amount</th>`;
 
   tbody.innerHTML = filtered.map(a=>appRow(a, false, groups)).join('');
+  // Mark where each group starts, so two groups next to each other don't run together
+  let prev = '';
+  tbody.querySelectorAll('tr').forEach(tr => { const g = tr.dataset.grp || ''; if(g && g !== prev) tr.classList.add('grp-start'); prev = g; });
 }
 
 // ── DETAIL PANEL ──────────────────────────────────────────
