@@ -1456,7 +1456,7 @@ function renewalFeeCell(r, fee){
   // Not every reservation needs an option fee: blank shows N/A (click to add a date), and no Paid tick until a date is set
   const na = fee === 'option_fee' && !due && !paidAt;
   return `<td style="white-space:nowrap">
-    ${fee === 'balance_fee' ? `<div style="font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:${(r.option_fee_due || r.option_fee_paid_at) ? '#4c1d95' : '#1e3a8a'};margin-bottom:2px">${(r.option_fee_due || r.option_fee_paid_at) ? 'Balance' : 'Full payment'}</div>` : ''}
+    ${fee === 'balance_fee' ? `<div style="font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--navy);margin-bottom:2px">${(r.option_fee_due || r.option_fee_paid_at) ? 'Balance' : 'Full payment'}</div>` : ''}
     <span class="cell-val${!due?' empty':''}" style="cursor:pointer" title="${na?'No option fee — click to add a due date':'Click to change'}" onclick="editRenewalCell(this.parentNode.querySelector('.fee-due'),'${escJs(r.id)}','${fee}_due','date')"><span class="fee-due">${due?fmtDate(due):(na?'N/A':'—')}</span></span>
     ${na ? '' : `<label style="display:block;margin-top:4px;font-size:11px;cursor:pointer;color:${paidAt?'#15803d':'var(--t2,#4b5563)'}" title="Tick when paid">
       <input type="checkbox" ${paidAt?'checked':''} onchange="tickRenewalFee('${escJs(r.id)}','${fee}',this.checked)" style="vertical-align:-2px;margin:0 4px 0 0">${paidAt ? 'Paid ' + fmtDate(paidDay) : 'Paid?'}
