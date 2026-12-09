@@ -1457,7 +1457,7 @@ function renewalFeeCell(r, fee){
   const na = fee === 'option_fee' && !due && !paidAt;
   return `<td style="white-space:nowrap">
     ${fee === 'balance_fee' ? `<div style="font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#b91c1c;margin-bottom:2px">${(r.option_fee_due || r.option_fee_paid_at) ? 'Balance' : 'Full payment'}</div>` : ''}
-    <span class="cell-val${!due?' empty':''}" style="cursor:pointer" title="${na?'No option fee — click to add a due date':'Click to change'}" onclick="editRenewalCell(this.parentNode.querySelector('.fee-due'),'${escJs(r.id)}','${fee}_due','date')"><span class="fee-due">${due?fmtDate(due):(na?'N/A':'—')}</span></span>
+    <span class="cell-val${!due?' empty':''}" style="cursor:pointer" title="${na?'No option fee — click to add a due date':'Click to change'}" onclick="editRenewalCell(this.parentNode.querySelector('.fee-due'),'${escJs(r.id)}','${fee}_due','date')"><span class="fee-due">${due?fmtDate(due):(na?'N/A':'—')}</span>${na?' <span style="font-size:10.5px;color:var(--navy);text-decoration:underline">+ add</span>':''}</span>
     ${na ? '' : `<label style="display:block;margin-top:4px;font-size:11px;cursor:pointer;color:${paidAt?'#15803d':'var(--t2,#4b5563)'}" title="Tick when paid">
       <input type="checkbox" ${paidAt?'checked':''} onchange="tickRenewalFee('${escJs(r.id)}','${fee}',this.checked)" style="vertical-align:-2px;margin:0 4px 0 0">${paidAt ? 'Paid ' + fmtDate(paidDay) : 'Paid?'}
     </label>`}</td>`;
@@ -1519,7 +1519,7 @@ function editRenewalCell(td, id, field, type){
     td.innerHTML=`<span class="cell-val${!val?' empty':''}">${val ? (type==='date'?(isMoveField(field)?fmtMoveDate(val):fmtDate(val)):esc(val)) : '—'}</span>`;
     fetch(`${SUPABASE_URL}/rest/v1/renewals?id=eq.${id}`, {
       method:'PATCH', headers:{...SB_HEADERS,'Content-Type':'application/json','Prefer':'return=minimal'},
-      body: JSON.stringify({[field]:val})
+      body: JSON.stringify({[field]: (type==='date' && !val) ? null : val})   // a cleared date is saved as empty (null)
     }).then(r=>{ if(!r.ok) toast('⚠️ Not saved — please try again'); }).catch(e=>console.warn('Renewal update error:',e));
     if(/_fee_due$/.test(field)) setTimeout(()=>{ renderRenewalsPage(); renderRenewals(); }, 50);
     // Re-render if incentives fields change
