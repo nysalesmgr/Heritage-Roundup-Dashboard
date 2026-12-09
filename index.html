@@ -373,7 +373,7 @@ td.note-cell{min-width:170px;max-width:240px;white-space:normal;cursor:pointer;v
             <button class="refresh-btn" onclick="openAddRenewal()" style="font-size:12px;padding:5px 12px">+ Add Renewal</button>
           </div>
           <div class="tc tc-scroll"><table>
-            <thead><tr><th>R#</th><th>Applicant</th><th>Unit</th><th>Move-in</th><th>Move-out</th><th>Agreement Date</th><th>Option Fee Due Date</th><th>Balance Fee Due Date</th><th>Remarks</th><th></th></tr></thead>
+            <thead><tr><th>R#</th><th>Applicant</th><th>Unit</th><th>Move-in</th><th>Move-out</th><th>Agreement Date</th><th>Option Fee Due Date</th><th>Balance / Payment Due Date</th><th>Remarks</th><th></th></tr></thead>
             <tbody id="renewals-tbody"><tr class="loading-row"><td colspan="10">No renewals yet</td></tr></tbody>
           </table></div>
         </div>
@@ -453,7 +453,7 @@ td.note-cell{min-width:170px;max-width:240px;white-space:normal;cursor:pointer;v
           <table>
             <thead><tr>
               <th>R#</th><th>Applicant</th><th>Unit</th><th>Move-in</th><th>Move-out</th>
-              <th>Monthly Rent</th><th>Incentives %</th><th>Incentives Amount</th><th>Agreement Date</th><th>Option Fee Due Date</th><th>Balance Fee Due Date</th><th>Remarks</th><th>Status</th><th></th>
+              <th>Monthly Rent</th><th>Incentives %</th><th>Incentives Amount</th><th>Agreement Date</th><th>Option Fee Due Date</th><th>Balance / Payment Due Date</th><th>Remarks</th><th>Status</th><th></th>
             </tr></thead>
             <tbody id="renewals-page-tbody"><tr class="loading-row"><td colspan="14">Loading…</td></tr></tbody>
           </table>
@@ -598,7 +598,7 @@ td.note-cell{min-width:170px;max-width:240px;white-space:normal;cursor:pointer;v
       <div><div class="il-l">Monthly Rent</div><input id="rn-rate" class="notes-area" style="min-height:0;padding:7px 10px" placeholder="e.g. $5,000"></div>
       <div><div class="il-l">Agreement Date</div><input id="rn-agr" type="date" class="notes-area" style="min-height:0;padding:7px 10px"></div>
       <div><div class="il-l">Option Fee Due Date <span style="font-weight:400;color:var(--t3)">(blank = N/A)</span></div><input id="rn-pay" type="date" class="notes-area" style="min-height:0;padding:7px 10px"></div>
-      <div><div class="il-l">Balance Fee Due Date</div><input id="rn-bal" type="date" class="notes-area" style="min-height:0;padding:7px 10px"></div>
+      <div><div class="il-l">Balance / Payment Due Date <span style="font-weight:400;color:var(--t3)">(full payment when no option fee)</span></div><input id="rn-bal" type="date" class="notes-area" style="min-height:0;padding:7px 10px"></div>
     </div>
     <div style="margin-bottom:16px"><div class="il-l">Remarks</div><input id="rn-remarks" class="notes-area" style="min-height:0;padding:7px 10px;width:100%" placeholder="Remarks"></div>
     <div style="display:flex;gap:8px;justify-content:flex-end">
@@ -1456,6 +1456,7 @@ function renewalFeeCell(r, fee){
   // Not every reservation needs an option fee: blank shows N/A (click to add a date), and no Paid tick until a date is set
   const na = fee === 'option_fee' && !due && !paidAt;
   return `<td style="white-space:nowrap">
+    ${fee === 'balance_fee' ? `<div style="font-size:10px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--t3);margin-bottom:2px">${(r.option_fee_due || r.option_fee_paid_at) ? 'Balance' : 'Full payment'}</div>` : ''}
     <span class="cell-val${!due?' empty':''}" style="cursor:pointer" title="${na?'No option fee — click to add a due date':'Click to change'}" onclick="editRenewalCell(this.parentNode.querySelector('.fee-due'),'${escJs(r.id)}','${fee}_due','date')"><span class="fee-due">${due?fmtDate(due):(na?'N/A':'—')}</span></span>
     ${na ? '' : `<label style="display:block;margin-top:4px;font-size:11px;cursor:pointer;color:${paidAt?'#15803d':'var(--t3)'}" title="Tick when paid">
       <input type="checkbox" ${paidAt?'checked':''} onchange="tickRenewalFee('${escJs(r.id)}','${fee}',this.checked)" style="vertical-align:-2px;margin:0 4px 0 0">${paidAt ? 'Paid ' + fmtDate(paidDay) : 'Paid?'}
@@ -1525,7 +1526,15 @@ function editRenewalCell(td, id, field, type){
     if(['incentives_pct','monthly_rate'].includes(field)){
       setTimeout(()=>{ renderRenewalsPage(); renderRenewals(); }, 100);
     }
-    // Option fee is only for some reservations, so its due date is not filled in automatically (blank = N/A)
+    // Option fee is only for some reservations, so its due date is not filled in automatically (blank = N/A).
+    // With no option fee the whole amount is due: like the old Payment Due, it's set to 2 days after the Agreement Date
+    if(field==='agr_date' && val && row && !row.option_fee_due && !row.balance_fee_due){
+      row.balance_fee_due = addDaysISO(val, 2);
+      fetch(`${SUPABASE_URL}/rest/v1/renewals?id=eq.${id}`, {
+        method:'PATCH', headers:{...SB_HEADERS,'Content-Type':'application/json','Prefer':'return=minimal'},
+        body: JSON.stringify({balance_fee_due: row.balance_fee_due})
+      }).then(()=>{ renderRenewals(); renderRenewalsPage(); });
+    }
   };
   input.onblur = save;
   input.onkeydown = e => { if(e.key==='Enter') input.blur(); if(e.key==='Escape'){ td.innerHTML=`<span class="cell-val${!cur?' empty':''}">${cur?(type==='date'?fmtDate(cur):esc(cur)):'—'}</span>`; } };
@@ -1976,7 +1985,7 @@ function openAddRenewal(){
   document.getElementById('rn-rate').value='';
   document.getElementById('rn-agr').value=today;
   document.getElementById('rn-pay').value='';   // option fee only when needed (blank = N/A)
-  document.getElementById('rn-bal').value='';
+  document.getElementById('rn-bal').value=due;  // no option fee by default → full payment due 2 days after the agreement
   document.getElementById('rn-remarks').value='';
   document.getElementById('renewal-modal').style.display='flex';
 }
