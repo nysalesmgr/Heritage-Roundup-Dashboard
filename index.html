@@ -597,7 +597,7 @@ td.note-cell{min-width:170px;max-width:240px;white-space:normal;cursor:pointer;v
       <div><div class="il-l">Move-out</div><input id="rn-moveout" type="date" class="notes-area" style="min-height:0;padding:7px 10px"></div>
       <div><div class="il-l">Monthly Rent</div><input id="rn-rate" class="notes-area" style="min-height:0;padding:7px 10px" placeholder="e.g. $5,000"></div>
       <div><div class="il-l">Agreement Date</div><input id="rn-agr" type="date" class="notes-area" style="min-height:0;padding:7px 10px"></div>
-      <div><div class="il-l">Option Fee Due Date</div><input id="rn-pay" type="date" class="notes-area" style="min-height:0;padding:7px 10px"></div>
+      <div><div class="il-l">Option Fee Due Date <span style="font-weight:400;color:var(--t3)">(blank = N/A)</span></div><input id="rn-pay" type="date" class="notes-area" style="min-height:0;padding:7px 10px"></div>
       <div><div class="il-l">Balance Fee Due Date</div><input id="rn-bal" type="date" class="notes-area" style="min-height:0;padding:7px 10px"></div>
     </div>
     <div style="margin-bottom:16px"><div class="il-l">Remarks</div><input id="rn-remarks" class="notes-area" style="min-height:0;padding:7px 10px;width:100%" placeholder="Remarks"></div>
@@ -1451,14 +1451,15 @@ function renderRenewalsPage(){
 
 // Option Fee / Balance Fee: the due date (click to edit) and a tick for "paid" — ticking saves the date it was ticked
 function renewalFeeCell(r, fee){
-  // (until the SQL below is run, the Option Fee shows the old Payment Due date)
-  const due = r[fee+'_due'] ?? (fee === 'option_fee' ? r.payment_due : ''), paidAt = r[fee+'_paid_at'];
+  const due = r[fee+'_due'], paidAt = r[fee+'_paid_at'];
   const paidDay = paidAt ? toNYDate(paidAt) : '';
+  // Not every reservation needs an option fee: blank shows N/A (click to add a date), and no Paid tick until a date is set
+  const na = fee === 'option_fee' && !due && !paidAt;
   return `<td style="white-space:nowrap">
-    <span class="cell-val${!due?' empty':''}" style="cursor:pointer" onclick="editRenewalCell(this.parentNode.querySelector('.fee-due'),'${escJs(r.id)}','${fee}_due','date')"><span class="fee-due">${due?fmtDate(due):'—'}</span></span>
-    <label style="display:block;margin-top:4px;font-size:11px;cursor:pointer;color:${paidAt?'#15803d':'var(--t3)'}" title="Tick when paid">
+    <span class="cell-val${!due?' empty':''}" style="cursor:pointer" title="${na?'No option fee — click to add a due date':'Click to change'}" onclick="editRenewalCell(this.parentNode.querySelector('.fee-due'),'${escJs(r.id)}','${fee}_due','date')"><span class="fee-due">${due?fmtDate(due):(na?'N/A':'—')}</span></span>
+    ${na ? '' : `<label style="display:block;margin-top:4px;font-size:11px;cursor:pointer;color:${paidAt?'#15803d':'var(--t3)'}" title="Tick when paid">
       <input type="checkbox" ${paidAt?'checked':''} onchange="tickRenewalFee('${escJs(r.id)}','${fee}',this.checked)" style="vertical-align:-2px;margin:0 4px 0 0">${paidAt ? 'Paid ' + fmtDate(paidDay) : 'Paid?'}
-    </label></td>`;
+    </label>`}</td>`;
 }
 async function tickRenewalFee(id, fee, on){
   const row = renewalRows.find(r=>String(r.id)===String(id));
@@ -1524,17 +1525,7 @@ function editRenewalCell(td, id, field, type){
     if(['incentives_pct','monthly_rate'].includes(field)){
       setTimeout(()=>{ renderRenewalsPage(); renderRenewals(); }, 100);
     }
-    // Auto-populate the Option Fee due date as T+2 when agr_date is set
-    if(field==='agr_date' && val){
-      const dueStr = addDaysISO(val, 2);
-      if(row && !row.option_fee_due){
-        row.option_fee_due = dueStr;
-        fetch(`${SUPABASE_URL}/rest/v1/renewals?id=eq.${id}`, {
-          method:'PATCH', headers:{...SB_HEADERS,'Content-Type':'application/json','Prefer':'return=minimal'},
-          body: JSON.stringify({option_fee_due: dueStr})
-        }).then(()=>{ renderRenewals(); renderRenewalsPage(); });
-      }
-    }
+    // Option fee is only for some reservations, so its due date is not filled in automatically (blank = N/A)
   };
   input.onblur = save;
   input.onkeydown = e => { if(e.key==='Enter') input.blur(); if(e.key==='Escape'){ td.innerHTML=`<span class="cell-val${!cur?' empty':''}">${cur?(type==='date'?fmtDate(cur):esc(cur)):'—'}</span>`; } };
@@ -1984,7 +1975,7 @@ function openAddRenewal(){
   document.getElementById('rn-moveout').value='';
   document.getElementById('rn-rate').value='';
   document.getElementById('rn-agr').value=today;
-  document.getElementById('rn-pay').value=due;
+  document.getElementById('rn-pay').value='';   // option fee only when needed (blank = N/A)
   document.getElementById('rn-bal').value='';
   document.getElementById('rn-remarks').value='';
   document.getElementById('renewal-modal').style.display='flex';
