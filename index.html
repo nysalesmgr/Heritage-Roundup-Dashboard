@@ -905,9 +905,14 @@ let autoRefreshTimer = null;
 function startAutoRefresh(){
   if(autoRefreshTimer) clearInterval(autoRefreshTimer);
   autoRefreshTimer = setInterval(()=>{
-    if(!selectedRef){ loadApps(false); }
+    if(!selectedRef && !document.hidden){ loadApps(false); lastAutoRefresh = Date.now(); }
   }, 180000);
 }
+// A tab left in the background doesn't keep downloading; coming back to it after 3+ minutes refreshes once
+let lastAutoRefresh = Date.now();
+document.addEventListener('visibilitychange', () => {
+  if(!document.hidden && autoRefreshTimer && !selectedRef && Date.now() - lastAutoRefresh > 180000){ loadApps(false); lastAutoRefresh = Date.now(); }
+});
 function stopAutoRefresh(){ if(autoRefreshTimer){ clearInterval(autoRefreshTimer); autoRefreshTimer=null; } }
 
 // ── DOCUMENT SCANNING (Google Vision API) ────────────────
@@ -1308,13 +1313,6 @@ function setNYStatus(ref, status){
 }
 
 // ── NOTES & HISTORY (Supabase) ────────────────────────────
-async function fetchNotes(ref){
-  try{
-    const res = await fetch(`${SUPABASE_URL}/rest/v1/staff_notes?ref_number=eq.${encodeURIComponent(ref)}&order=created_at.desc&limit=1`, { headers: SB_HEADERS });
-    if(res.ok){ const d=await res.json(); return d.length ? d[0].note_text : ''; }
-  }catch(e){}
-  return '';
-}
 async function insertNote(ref, text){
   await fetch(`${SUPABASE_URL}/rest/v1/staff_notes`, {
     method:'POST', headers:{...SB_HEADERS,'Prefer':'return=minimal'},
@@ -1693,7 +1691,8 @@ function renderDropPage(){
     return !activeNames.has(name);
   });
   if(!dropped.length){ tbody.innerHTML=`<tr class="loading-row"><td colspan="17">No dropped applications</td></tr>`; return; }
-  tbody.innerHTML = dropped.map(a=>appRow(a)).join('');
+  const groups = linkedGroups();
+  tbody.innerHTML = dropped.map(a=>appRow(a, false, groups)).join('');
 }
 
 // ── COMPLETED PAGE ────────────────────────────────────────
@@ -1702,7 +1701,8 @@ function renderCompletedPage(){
   if(!tbody) return;
   const completed = apps.filter(a=>a.status==='Payment Received/Finalized' && a._property===currentProperty);
   if(!completed.length){ tbody.innerHTML=`<tr class="loading-row"><td colspan="18">No completed applications</td></tr>`; return; }
-  tbody.innerHTML = completed.map(a=>appRow(a, true)).join('');
+  const groups = linkedGroups();
+  tbody.innerHTML = completed.map(a=>appRow(a, true, groups)).join('');
 }
 
 // ── WEEKLY PAGE ──────────────────────────────────────────
@@ -2999,7 +2999,7 @@ function updateDiagBadge(){
 let newVersionReady = false;
 const runningCode = () => [...document.scripts].filter(s=>!s.src).map(s=>s.textContent).join('\n');
 async function checkForNewVersion(){
-  if(newVersionReady) return;
+  if(newVersionReady || document.hidden) return;
   try{
     const html = await fetch(location.pathname + '?nocache=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '');
     if(!html) return;
@@ -3570,8 +3570,6 @@ async function autoScanNewApplications(){
     }
   } finally { bgScanRunning = false; }
 }
-// Kept for older callers
-function autoScanFromStorage(storagePath, ref, bucket='documents'){ return scanPassport({ storage_path: storagePath, bucket }, ref); }
 
 async function scanPassport(source, ref, manual=false){
   try {
@@ -3979,7 +3977,6 @@ async function rmsUpdate(client, kind, id, changes){
 }
 
 // RMS Commission % is a pick-list ("8%", "10%" …) — "8.00%" doesn't match an option and shows blank
-const rmsPct = v => { const n = parseFloat(String(v||'').replace('%','')); return isNaN(n) ? '' : String(n) + '%'; };
 // Look at an existing RMS reservation: rmsInspectReservation('p1', 12345)
 async function rmsInspectReservation(client, id){ return rmsCall(`/reservations/${parseInt(id)}?modelType=full`, 'GET', null, client); }
 
