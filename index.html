@@ -1894,8 +1894,8 @@ function latestNoteCell(ref, type){
   const more = e[type+'Count'] > 1 ? ` · +${e[type+'Count']-1}` : '';
   return `<td class="note-cell" onclick="${open}" title="${esc(text)}"><div class="note-txt">${esc(text)}</div><div class="note-meta">${fmtDate(h.created_at)} · ${esc(h.staff_name||'')}${more}</div></td>`;
 }
-// Copy one row of the table — with its column headings — to paste into an email (as a small table in Outlook /
-// Gmail, or tab-separated text elsewhere). Takes exactly what's shown, so it always matches the screen.
+// Copy one row of the table to paste into an email, as text: one line per column ("Unit: 143 3FL").
+// Takes exactly what's shown, so it always matches the screen.
 async function copyAppRow(btn){
   const tr = btn.closest('tr'), table = btn.closest('table');
   const heads = [...table.querySelectorAll('thead th')].map(th => th.textContent.trim());
@@ -1910,17 +1910,17 @@ async function copyAppRow(btn){
     return t === '—' ? '' : t;
   });
   const pairs = heads.map((h, i) => [h, cells[i] ?? '']).filter(([h]) => h && h !== 'Copy');
-  const cell = 'border:1px solid #cbd5e1;padding:4px 8px;font-family:Arial,sans-serif;font-size:12px;text-align:left;vertical-align:top';
-  const html = `<table style="border-collapse:collapse"><tr>${pairs.map(([h]) => `<th style="${cell};background:#eef2f7">${esc(h)}</th>`).join('')}</tr>`
-    + `<tr>${pairs.map(([,v]) => `<td style="${cell}">${esc(v)}</td>`).join('')}</tr></table>`;
-  const text = pairs.map(([h]) => h).join('\t') + '\n' + pairs.map(([,v]) => v).join('\t');
+  // One line per column: "Unit: 143 3FL" — plain text, no table
+  const text = pairs.map(([h, v]) => `${h}: ${v || '—'}`).join('\n');
+  const html = pairs.map(([h, v]) => `<b>${esc(h)}:</b> ${esc(v || '—')}`).join('<br>');
   try{
     if(navigator.clipboard && window.ClipboardItem){
       await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], {type:'text/html'}), 'text/plain': new Blob([text], {type:'text/plain'}) })]);
+    } else if(navigator.clipboard){
+      await navigator.clipboard.writeText(text);
     } else {
-      const box = document.createElement('div'); box.innerHTML = html; box.style.cssText = 'position:fixed;left:-9999px'; document.body.appendChild(box);
-      const r = document.createRange(); r.selectNode(box); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r);
-      document.execCommand('copy'); sel.removeAllRanges(); box.remove();
+      const ta = document.createElement('textarea'); ta.value = text; ta.style.cssText = 'position:fixed;left:-9999px'; document.body.appendChild(ta);
+      ta.select(); document.execCommand('copy'); ta.remove();
     }
     const old = btn.textContent; btn.textContent = '✓ Copied'; setTimeout(() => btn.textContent = old, 1500);
     toast('Row copied — paste it into your email');
