@@ -152,6 +152,10 @@ td{padding:11px 14px;font-size:13px;vertical-align:middle;white-space:nowrap}
 .cell-val{font-size:12px;color:var(--t2);display:inline-block;min-width:40px}
 .cell-val.empty{color:var(--t3);font-style:italic}
 .tc-scroll{overflow-x:auto}
+.grp-tag{display:inline-block;margin-top:4px;font-size:10.5px;font-weight:700;color:var(--g);background:color-mix(in srgb,var(--g) 12%,transparent);border:1px solid color-mix(in srgb,var(--g) 45%,transparent);border-radius:10px;padding:1px 8px;cursor:pointer;white-space:nowrap}
+.grp-tag:hover{background:var(--g);color:#fff}
+#group-filter-bar{margin:0 0 10px;padding:8px 12px;border-radius:8px;background:var(--card);border:1px solid var(--border);font-size:12.5px}
+#group-filter-bar button{margin-left:10px;border:1px solid var(--navy);background:none;color:var(--navy);border-radius:5px;padding:2px 10px;cursor:pointer;font-size:12px}
 .copy-row-btn{border:1px solid var(--border);background:var(--card);color:var(--navy);border-radius:6px;padding:4px 9px;font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap;font-family:Inter,sans-serif}
 .copy-row-btn:hover{background:var(--navy);color:#fff}
 td.note-cell{min-width:170px;max-width:240px;white-space:normal;cursor:pointer;vertical-align:middle}
@@ -426,6 +430,7 @@ td.note-cell{min-width:170px;max-width:240px;white-space:normal;cursor:pointer;v
             </select>
             <span class="fc" id="filter-count"></span>
           </div>
+          <div id="group-filter-bar" style="display:none"></div>
           <table>
             <thead><tr><th>Copy</th><th>Date of Submission</th><th>Status</th><th>Season</th><th>Applicant</th><th>Source</th><th>Unit</th><th>Move-in</th><th>Move-out</th><th>Monthly Rent</th><th>VMU Date</th><th>IPT Date</th><th>VMU/IPT Remarks</th><th>FOMO!</th><th>Student Status</th><th>Prev. Accommodation</th><th>Commission %</th><th>Commission Amount</th></tr></thead>
             <tbody id="apps-tbody"><tr class="loading-row"><td colspan="14">Loading…</td></tr></tbody>
@@ -1926,17 +1931,19 @@ async function copyAppRow(btn){
     toast('Row copied — paste it into your email');
   }catch(e){ console.error('Copy failed:', e); toast('⚠️ Could not copy — please try again'); }
 }
-function appRow(a, showReservation=false){
-  return `<tr onclick="openPanel('${escJs(a.ref_number)}')" style="cursor:pointer">
+function appRow(a, showReservation=false, groups=linkedGroups()){
+  const g = groups[a.ref_number];
+  return `<tr onclick="openPanel('${escJs(a.ref_number)}')" style="cursor:pointer${g ? `;box-shadow:inset 4px 0 0 ${g.colour}` : ''}">
     <td><button class="copy-row-btn" title="Copy this row to paste into an email" onclick="event.stopPropagation();copyAppRow(this)">📋 Copy</button></td>
     <td><span class="td-date">${fmtDate(a.created_at)}</span></td>
     <td>${badge(a.status)}</td>
     ${nyCell(a.ref_number,'season','season')}
     <td>
       <div class="td-name" style="${isBlacklisted(a.first_name,a.last_name,a.email)?'color:var(--rej)':''}">
-        ${isBlacklisted(a.first_name,a.last_name,a.email)?'🚫 ':''}${isLinked(a.ref_number)?'🔗 ':''}${esc(a.first_name||'')} ${esc(a.last_name||'')}
+        ${isBlacklisted(a.first_name,a.last_name,a.email)?'🚫 ':''}${esc(a.first_name||'')} ${esc(a.last_name||'')}
       </div>
       <div class="td-email">${esc(a.email||'')}</div>
+      ${groupTag(a, groups)}
       ${issueBadge(a)}
     </td>
     ${nyCell(a.ref_number,'lead_source','text', a.formsite_source||'')}
@@ -2411,6 +2418,53 @@ function applicationsPageRows(){
   return apps.filter(a => !EXCLUDED_STATUSES.includes(a.status) && a._property === currentProperty
     && (!nameOf(a) || latest.has(a.ref_number) || isBooking(a)));
 }
+// ── LINKED GROUPS ─────────────────────────────────────────
+// Everyone joined by links (pairs, triples, fours…) is one group, with its own colour and a short name
+// (the shared apartment, e.g. "143 3" for 143 3FL / 3RL / 3RR, or a surname when there's no unit yet).
+const GROUP_COLOURS = ['#2563eb','#16a34a','#d97706','#9333ea','#db2777','#0891b2','#65a30d','#dc2626','#4f46e5','#ca8a04','#0d9488','#c026d3'];
+let groupFilter = null;           // group id shown on its own, or null for everyone
+function linkedGroups(){
+  const parent = {};
+  const find = x => { while(parent[x] !== x){ parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
+  const add = x => { if(!(x in parent)) parent[x] = x; };
+  linkedReservations.forEach(l => { add(l.ref_number); add(l.linked_ref); const a = find(l.ref_number), b = find(l.linked_ref); if(a !== b) parent[a] = b; });
+  const groups = {};
+  Object.keys(parent).forEach(r => { const g = find(r); (groups[g] = groups[g] || []).push(r); });
+  const out = {}; // ref -> { id, members, label, colour }
+  const ids = Object.values(groups).filter(m => m.length > 1).map(m => m.sort()).sort((x,y) => x[0].localeCompare(y[0]));
+  ids.forEach((members, i) => {
+    const people = members.map(r => apps.find(x => x.ref_number === r)).filter(Boolean);
+    const units = people.map(a => String(getNYData(a.ref_number).unit || '').trim().toUpperCase()).filter(Boolean);
+    let label = '';
+    if(units.length){
+      let pre = units.reduce((a,b) => { let k = 0; while(k < a.length && a[k] === b[k]) k++; return a.slice(0,k); });
+      // shared start of the units: 143 3FL / 3RL / 3RR → "143 3"; 152 3RL / 3RR → "152 3R"
+      if(/\d/.test(pre)) label = pre.trim();
+    }
+    if(!label) label = (people[0] && people[0].last_name) || members[0];
+    const g = { id: members[0], members, label, colour: GROUP_COLOURS[i % GROUP_COLOURS.length] };
+    members.forEach(r => out[r] = g);
+  });
+  return out;
+}
+function groupTag(a, groups){
+  const g = groups[a.ref_number];
+  if(!g) return '';
+  const on = groupFilter === g.id;
+  return `<span class="grp-tag" style="--g:${g.colour}" title="${on ? 'Show everyone' : 'Show only this group'}" onclick="event.stopPropagation();groupFilter=${on ? 'null' : `'${escJs(g.id)}'`};renderTable()">🔗 ${esc(g.label)} · ${g.members.length} people${on ? ' ✕' : ''}</span>`;
+}
+// Keep each group's members next to each other, where the group's first member falls in the current order
+function keepGroupsTogether(rows, groups){
+  const out = [], done = new Set();
+  rows.forEach(a => {
+    if(done.has(a.ref_number)) return;
+    const g = groups[a.ref_number];
+    if(!g){ out.push(a); done.add(a.ref_number); return; }
+    rows.filter(x => groups[x.ref_number] === g).forEach(x => { out.push(x); done.add(x.ref_number); });
+  });
+  return out;
+}
+
 function renderTable(){
   const q   = (document.getElementById('search-input').value||'').toLowerCase();
   const sf  = document.getElementById('status-filter').value;
@@ -2431,14 +2485,27 @@ function renderTable(){
   else if(srt==='name-asc') filtered.sort((a,b)=>(a.last_name||'').localeCompare(b.last_name||''));
   else if(srt==='status'){ const o={'Pending Review':0,'Pending VMU/IPT':1,'Recap Sent':3,'Agreement Issued':4,'Revived':5,'To Drop':6,'Drop Out ($500)':7,'Payment Received/Finalized':8}; filtered.sort((a,b)=>(o[a.status] ?? 9)-(o[b.status] ?? 9)); }
 
+  const groups = linkedGroups();
+  if(groupFilter){
+    const g = Object.values(groups).find(x => x.id === groupFilter);
+    filtered = g ? applicationsPageRows().filter(a => g.members.includes(a.ref_number)) : filtered;
+    if(!g) groupFilter = null;
+  }
+  filtered = keepGroupsTogether(filtered, groups);
+  const gbar = document.getElementById('group-filter-bar');
+  if(gbar){
+    const g = groupFilter && Object.values(groups).find(x => x.id === groupFilter);
+    gbar.style.display = g ? '' : 'none';
+    if(g) gbar.innerHTML = `Showing group <b style="color:${g.colour}">🔗 ${esc(g.label)}</b> (${g.members.length} people) <button onclick="groupFilter=null;renderTable()">Show everyone</button>`;
+  }
   document.getElementById('filter-count').textContent = filtered.length + ' of ' + apps.length;
-  if(!filtered.length){ tbody.innerHTML=`<tr class="loading-row"><td colspan="17">No applications match your filters</td></tr>`; return; }
+  if(!filtered.length){ tbody.innerHTML=`<tr class="loading-row"><td colspan="18">No applications match your filters</td></tr>`; return; }
 
   document.querySelector('#view-applications thead tr').innerHTML = `
     <th>Copy</th><th>Date of Submission</th><th>Status</th><th>Season</th><th>Applicant</th><th>Source</th><th>Unit</th><th>Move-in</th><th>Move-out</th>
     <th>Monthly Rent</th><th>VMU Date</th><th>IPT Date</th><th>VMU/IPT Remarks</th><th>FOMO!</th><th>Student Status</th><th>Prev. Accommodation</th><th>Commission %</th><th>Commission Amount</th>`;
 
-  tbody.innerHTML = filtered.map(a=>appRow(a)).join('');
+  tbody.innerHTML = filtered.map(a=>appRow(a, false, groups)).join('');
 }
 
 // ── DETAIL PANEL ──────────────────────────────────────────
