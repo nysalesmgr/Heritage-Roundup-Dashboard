@@ -908,11 +908,16 @@ function startAutoRefresh(){
     if(!selectedRef && !document.hidden){ loadApps(false); lastAutoRefresh = Date.now(); }
   }, 180000);
 }
-// A tab left in the background doesn't keep downloading; coming back to it after 3+ minutes refreshes once
+// A tab left in the background doesn't keep downloading. Coming back to the dashboard (switching back to its tab or
+// window) checks straight away for a newer version, and reloads the data if it's more than a minute old.
 let lastAutoRefresh = Date.now();
-document.addEventListener('visibilitychange', () => {
-  if(!document.hidden && autoRefreshTimer && !selectedRef && Date.now() - lastAutoRefresh > 180000){ loadApps(false); lastAutoRefresh = Date.now(); }
-});
+function onDashboardShown(){
+  if(document.hidden) return;
+  checkForNewVersion();
+  if(autoRefreshTimer && !selectedRef && Date.now() - lastAutoRefresh > 60000){ loadApps(false); lastAutoRefresh = Date.now(); }
+}
+document.addEventListener('visibilitychange', onDashboardShown);
+window.addEventListener('focus', onDashboardShown);
 function stopAutoRefresh(){ if(autoRefreshTimer){ clearInterval(autoRefreshTimer); autoRefreshTimer=null; } }
 
 // ── DOCUMENT SCANNING (Google Vision API) ────────────────
@@ -2509,10 +2514,18 @@ function renderTable(){
 }
 
 // ── DETAIL PANEL ──────────────────────────────────────────
-function openPanel(ref){
+function openPanel(ref, fresh){
   const a = apps.find(x=>x.ref_number===ref);
   if(!a) return;
   selectedRef = ref;
+  // Re-read this applicant's saved details, so a change made by someone else since the last refresh shows straight away
+  if(!fresh) sbGet('/rest/v1/editable_data?select=*&ref_number=eq.' + encodeURIComponent(ref)).then(r => r.ok ? r.json() : []).then(rows => {
+    const row = rows && rows[0];
+    if(!row || selectedRef !== ref) return;
+    const cur = editableCache[ref] || {};
+    const changed = Object.keys(row).some(k => k !== 'updated_at' && JSON.stringify(row[k] ?? null) !== JSON.stringify(cur[k] ?? null));
+    if(changed){ editableCache[ref] = { ...cur, ...row }; const tab = document.querySelector('.ptab.on')?.getAttribute('onclick')?.match(/'(\w+)'/)?.[1]; openPanel(ref, true); if(tab) switchTab(tab); }
+  }).catch(()=>{});
   document.getElementById('scan-discrepancy-banner')?.remove(); // belongs to the previous applicant
   const isNY = a._property === 'newyork' || a._source === 'Domestic' || a._source === 'International';
   const isBookingEngine = a._source === 'Booking Engine' || a._source === 'Boston Booking Engine' || a._source === 'NY Summer Booking Engine';
@@ -2688,7 +2701,7 @@ function openPanel(ref){
     const cached = editableCache[a.ref_number] || {};
     if(needsScan(a)){
       const src = passportScanSource(a);
-      if(src) scanPassport(src, a.ref_number); // starts straight away, runs in the background
+      if(src){ scanTried.add(a.ref_number); scanPassport(src, a.ref_number); } // starts straight away, runs in the background (once)
     }
   }
 
@@ -3010,7 +3023,8 @@ async function checkForNewVersion(){
       bar.id = 'new-version-bar';
       bar.style.cssText = 'position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:var(--navy);color:#fff;padding:10px 16px;border-radius:8px;font-size:13px;z-index:9999;box-shadow:0 4px 16px rgba(0,0,0,.25);display:flex;gap:12px;align-items:center;font-family:Inter,sans-serif';
       bar.innerHTML = '<span>A new version of the dashboard is available.</span><button style="background:var(--coral);color:#fff;border:none;border-radius:5px;padding:5px 12px;cursor:pointer;font-weight:600">Reload</button>';
-      bar.querySelector('button').onclick = () => location.reload();
+      // Load the new page itself, not a copy the browser kept (GitHub Pages lets browsers keep it for up to 10 minutes)
+      bar.querySelector('button').onclick = () => { location.href = location.pathname + '?v=' + Date.now(); };
       document.body.appendChild(bar);
       updateDiagBadge();
     }
