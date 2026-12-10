@@ -3313,12 +3313,25 @@ function idDetailsFromText(text){
 // on the two lines above the street address ("HAJARNAVIS" / "SIMRAN H" / "29 TALL TIMBER DR")
 function nameFromID(text){
   const lines = String(text||'').toUpperCase().split('\n').map(l=>l.trim()).filter(Boolean);
-  const lab = re => { const l = lines.find(x => re.test(x)); return l ? l.replace(re,'').trim() : ''; };
-  let last = lab(/^(?:LN|1)\s+(?=[A-Z])/), first = lab(/^(?:FN|2)\s+(?=[A-Z])/);
-  if(last && first) return { last_name: last, first_name: first };
-  const isName = l => /^[A-Z][A-Z' .-]{1,40}$/.test(l) && !/\b(LICENSE|LICENCE|DRIVER|CLASS|NONE|REAL|PURPOSES|STATE|USA|COMMISSION|MVC|DMV|CARD|IDENTIFICATION|CHIEF|ADMINISTRATOR|RESTR|END|ORGAN|DONOR|VETERAN|NOT|FOR|FEDERAL|MOTOR|VEHICLE|DEPARTMENT)\b/.test(l);
+  // Licence field numbers in front of a line ("1 HUA", "2. TAYLOR MAY", "15 ALEXANDER") are not part of the name;
+  // a comma between first and middle name ("ELIZABETH, ANN") is dropped
+  const clean = l => l.replace(/^\d{1,2}[A-Z]?[.):]?\s+(?=[A-Z])/,'').replace(/,/g,' ').replace(/\s+/g,' ').trim();
+  const lab = re => { const l = lines.find(x => re.test(x)); return l ? clean(l.replace(re,'')) : ''; };
+  let last = lab(/^(?:LN|1)[.:]?\s+(?=[A-Z])/), first = lab(/^(?:FN|2)[.:]?\s+(?=[A-Z])/);
+  const isName = l => /^[A-Z][A-Z' .-]{1,40}$/.test(l) && !/\b(LICENSE|LICENCE|DRIVER|CLASS|NONE|REAL|PURPOSES|STATE|USA|COMMISSION|COMMISSIONER|MVC|DMV|CARD|IDENTIFICATION|CHIEF|ADMINISTRATOR|RESTR|END|ORGAN|DONOR|VETERAN|NOT|FOR|FEDERAL|MOTOR|VEHICLE|VEHICLES|DEPARTMENT|REPLACED|SAFE|UNDER|UNTIL|SEX|HGT|EYES|DOB|EXP|ISS|DUPLICATE|AUTO|PROBATIONARY)\b/.test(l);
+  if(last && first && isName(last) && isName(first)) return { last_name: last, first_name: first };
+  // First name found by its label but no surname label: the surname is the name line just above it ("SCHROEDER" / "2 SOPHIA ROSE")
+  if(first && isName(first) && !last){
+    const fi = lines.findIndex(x => /^(?:FN|2)[.:]?\s+(?=[A-Z])/.test(x));
+    const above = fi > 0 ? clean(lines[fi-1]) : '';
+    if(isName(above)) return { last_name: above, first_name: first };
+  }
+  // US cards print surname, then first + middle names, right above the street address
   const ai = lines.findIndex(l => /^\d{1,6}\s+[A-Z0-9].*\b(ST|STREET|AVE|AVENUE|RD|ROAD|DR|DRIVE|LN|LANE|BLVD|CT|COURT|PL|PLACE|WAY|TER|TERRACE|HWY|APT|UNIT|CIR|PKWY)\b/.test(l));
-  if(ai >= 2 && isName(lines[ai-2]) && isName(lines[ai-1])) return { last_name: lines[ai-2], first_name: lines[ai-1] };
+  if(ai >= 2){
+    const l2 = clean(lines[ai-2]), l1 = clean(lines[ai-1]);
+    if(isName(l2) && isName(l1)) return { last_name: l2, first_name: l1 };
+  }
   return { last_name: '', first_name: '' };
 }
 // Driver licence / ID card: "SEX F", "Sex: M", "15 SEX M" …
