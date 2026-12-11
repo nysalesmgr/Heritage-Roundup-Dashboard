@@ -369,8 +369,8 @@ td.note-cell{min-width:170px;max-width:240px;white-space:normal;cursor:pointer;v
         <div id="finish-line-section" style="display:none;margin-top:24px">
           <div class="sh"><span class="st">🏁 Finish Line — Agreement Issued</span><span class="sa" onclick="showView('applications')">View all →</span></div>
           <div class="tc tc-scroll"><table>
-            <thead><tr><th>R#</th><th>Applicant</th><th>Unit</th><th>Move-in</th><th>Move-out</th><th>Agreement Date</th><th>Payment Due</th><th>Remarks</th></tr></thead>
-            <tbody id="finish-line-tbody"><tr class="loading-row"><td colspan="8">No agreements issued yet</td></tr></tbody>
+            <thead><tr><th>R#</th><th>Applicant</th><th>Unit</th><th>Move-in</th><th>Move-out</th><th>Agreement Date</th><th>Option Fee Due Date</th><th>Balance / Payment Due Date</th><th>Remarks</th></tr></thead>
+            <tbody id="finish-line-tbody"><tr class="loading-row"><td colspan="9">No agreements issued yet</td></tr></tbody>
           </table></div>
         </div>
         <div id="renewals-section" style="display:none;margin-top:24px">
@@ -2070,7 +2070,7 @@ async function saveNewRenewal(){
 function renderFinishLine(){
   const tbody = document.getElementById('finish-line-tbody');
   const agreed = apps.filter(a=>a.status==='Agreement Issued');
-  if(!agreed.length){ tbody.innerHTML=`<tr class="loading-row"><td colspan="8">No agreements issued yet</td></tr>`; return; }
+  if(!agreed.length){ tbody.innerHTML=`<tr class="loading-row"><td colspan="9">No agreements issued yet</td></tr>`; return; }
   tbody.innerHTML = agreed.map(a=>{
     const d = getNYData(a.ref_number);
     const agrDate = getAgreementDate(a.ref_number);
@@ -2083,10 +2083,35 @@ function renderFinishLine(){
       <td><span class="td-date">${d.move_in?fmtMoveDate(d.move_in):'—'}</span></td>
       <td><span class="td-date">${d.move_out?fmtMoveDate(d.move_out):'—'}</span></td>
       <td class="editable-cell" onclick="editCell(this,'${escJs(a.ref_number)}','agr_date','date')"><span class="cell-val${!agrDateStored?' empty':''}">${agrDateStored?fmtDate(agrDateStored):'—'}</span></td>
-      <td class="editable-cell" onclick="editCell(this,'${escJs(a.ref_number)}','payment_due','date')"><span class="cell-val${!payDue?' empty':''}">${payDue?fmtDate(payDue):'—'}</span></td>
+      ${flFeeCell(a, 'option', d.option_fee_due, d.option_fee_paid_at, d)}
+      ${flFeeCell(a, 'payment', payDue, d.payment_paid_at, d)}
       ${flCell(a.ref_number,'remarks','text')}
     </tr>`;
   }).join('');
+}
+
+// Finish Line fees — same as Renewals: Option Fee (N/A unless needed) and Balance / Payment, each with a Paid tick
+// that saves the date it was ticked. The Balance / Payment date is the existing Payment Due (Agreement Date + 2 days).
+function flFeeCell(a, kind, due, paidAt, d){
+  const ref = a.ref_number, dueField = kind === 'option' ? 'option_fee_due' : 'payment_due', paidField = kind === 'option' ? 'option_fee_paid_at' : 'payment_paid_at';
+  const na = kind === 'option' && !due && !paidAt;
+  const label = kind === 'payment' ? `<div style="font-size:10.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#b91c1c;margin-bottom:2px">${(d.option_fee_due || d.option_fee_paid_at) ? 'Balance' : 'Full payment'}</div>` : '';
+  return `<td style="white-space:nowrap">${label}
+    <span class="cell-val${!due?' empty':''}" style="cursor:pointer" title="${na?'No option fee — click to add a due date':'Click to change'}" onclick="editFLFeeDate(this,'${escJs(ref)}','${dueField}')">${due ? fmtDate(due) : (na ? 'N/A' : '—')}${na ? ' <span style="font-size:10.5px;color:var(--navy);text-decoration:underline">+ add</span>' : ''}</span>
+    ${na ? '' : `<label style="display:block;margin-top:4px;font-size:11px;cursor:pointer;color:${paidAt?'#15803d':'var(--t2,#4b5563)'}" title="Tick when paid">
+      <input type="checkbox" ${paidAt?'checked':''} onchange="setNYData('${escJs(ref)}',{${paidField}: this.checked ? new Date().toISOString() : null});renderFinishLine()" style="vertical-align:-2px;margin:0 4px 0 0">${paidAt ? 'Paid ' + fmtDate(toNYDate(paidAt)) : 'Paid?'}</label>`}</td>`;
+}
+function editFLFeeDate(el, ref, field){
+  if(el.querySelector('input')) return;
+  const input = document.createElement('input');
+  input.type = 'date'; input.value = rmsISODate(getNYData(ref)[field] || '');
+  input.style.cssText = 'border:1.5px solid var(--coral);border-radius:4px;padding:3px 6px;font-size:12px;font-family:Inter,sans-serif;outline:none';
+  input.onclick = e => e.stopPropagation();
+  el.innerHTML = ''; el.appendChild(input); input.focus();
+  let done = false;
+  const save = () => { if(done) return; done = true; const v = input.value || null; if(v !== (rmsISODate(getNYData(ref)[field] || '') || null)) setNYData(ref, { [field]: v }); renderFinishLine(); };
+  input.onblur = save;
+  input.onkeydown = e => { if(e.key === 'Enter') input.blur(); if(e.key === 'Escape'){ done = true; renderFinishLine(); } };
 }
 
 // ── RECENT TABLE ──────────────────────────────────────────
@@ -2121,14 +2146,14 @@ const FIELD_LABELS = {
   unit:'Unit', move_in:'Move-in', move_out:'Move-out', monthly_rent:'Monthly Rent',
   incentives:'Commission %', vmu:'VMU Date', ipt:'IPT Date', student_status:'Student Status',
   prev_accommodation:'Prev. Accommodation', season:'Season', lead_source:'Source', payment_plan:'Payment Plan', gender:'Gender', id_type:'ID Type',
-  reservation_no:'Reservation #', agr_date:'Agreement Date', payment_due:'Payment Due', remarks:'Remarks'
+  reservation_no:'Reservation #', agr_date:'Agreement Date', payment_due:'Balance / Payment Due', option_fee_due:'Option Fee Due', option_fee_paid_at:'Option Fee Paid', payment_paid_at:'Balance / Payment Paid', remarks:'Remarks'
 };
 
 function setNYData(ref, data){
   const before = { ...(editableCache[ref]||{}) };
   editableCache[ref] = { ...before, ...data };
   // Only send known columns to Supabase
-  const allowed = ['ref_number','property','unit','move_in','move_out','monthly_rent','incentives','vmu','ipt','student_status','prev_accommodation','season','lead_source','reservation_no','agr_date','payment_due','remarks','formsite_status','dob','nationality','gender','id_type','payment_plan','passport_number','passport_expiry','doc_scanned_at','first_name','last_name','scanned_first_name','scanned_last_name','uploaded_docs','updated_at'];
+  const allowed = ['ref_number','property','unit','move_in','move_out','monthly_rent','incentives','vmu','ipt','student_status','prev_accommodation','season','lead_source','reservation_no','agr_date','payment_due','remarks','formsite_status','dob','nationality','gender','id_type','payment_plan','passport_number','passport_expiry','doc_scanned_at','first_name','last_name','scanned_first_name','scanned_last_name','uploaded_docs','option_fee_due','option_fee_paid_at','payment_paid_at','updated_at'];
   // Send only the fields that changed (so one person's save can't undo another's), and keep the
   // record's own property even if the view was switched while this save was pending
   const prop = (apps.find(x=>x.ref_number===ref)||{})._property || before.property || currentProperty;
