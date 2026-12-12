@@ -369,7 +369,7 @@ td.note-cell{min-width:170px;max-width:240px;white-space:normal;cursor:pointer;v
         <div id="finish-line-section" style="display:none;margin-top:24px">
           <div class="sh"><span class="st">🏁 Finish Line — Agreement Issued</span><span class="sa" onclick="showView('applications')">View all →</span></div>
           <div class="tc tc-scroll"><table>
-            <thead><tr><th>R#</th><th>Applicant</th><th>Unit</th><th>Move-in</th><th>Move-out</th><th>Agreement Date</th><th>Option Fee Due Date</th><th>Balance / Payment Due Date</th><th>Remarks</th></tr></thead>
+            <thead><tr><th>R#</th><th>Applicant</th><th>Unit</th><th>Move-in</th><th>Move-out</th><th>Agreement Date</th><th>Option Fee Due Date</th><th>Balance / Payment Due Date</th><th>VMU/IPT Remarks</th></tr></thead>
             <tbody id="finish-line-tbody"><tr class="loading-row"><td colspan="9">No agreements issued yet</td></tr></tbody>
           </table></div>
         </div>
@@ -1346,7 +1346,7 @@ function showView(v){
   document.getElementById('nav-'+v).classList.add('active');
   if(v==='applications') renderTable();
   if(['applications','drop','completed'].includes(v)) loadLatestNotes();
-  if(v==='overview'){ renderRecent(); renderFinishLine(); renderRenewals(); }
+  if(v==='overview'){ renderRecent(); renderFinishLine(); renderRenewals(); loadLatestNotes(); }
   if(v==='renewals'){ renderRenewalsPage(); }
   if(v==='drop'){ renderDropPage(); }
   if(v==='completed'){ renderCompletedPage(); }
@@ -1884,6 +1884,7 @@ function loadLatestNotes(force){
       const m = {};
       rows.forEach(h => { const e = m[h.ref_number] = m[h.ref_number] || {}; if(!e[h.entry_type]) e[h.entry_type] = h; e[h.entry_type+'Count'] = (e[h.entry_type+'Count']||0) + 1; });
       latestNotes = m; latestNotesAt = Date.now();
+      if(document.getElementById('view-overview')?.classList.contains('on')) renderFinishLine();
       ['applications','drop','completed'].forEach(v => { if(document.getElementById('view-'+v)?.classList.contains('on')) ({applications:renderTable, drop:renderDropPage, completed:renderCompletedPage})[v](); });
     })
     .catch(e => console.warn('Remarks / FOMO load failed:', e.message))
@@ -2085,7 +2086,7 @@ function renderFinishLine(){
       <td class="editable-cell" onclick="editCell(this,'${escJs(a.ref_number)}','agr_date','date')"><span class="cell-val${!agrDateStored?' empty':''}">${agrDateStored?fmtDate(agrDateStored):'—'}</span></td>
       ${flFeeCell(a, 'option', d.option_fee_due, d.option_fee_paid_at, d)}
       ${flFeeCell(a, 'payment', payDue, d.payment_paid_at, d)}
-      ${flCell(a.ref_number,'remarks','text')}
+      ${flRemarkCell(a.ref_number)}
     </tr>`;
   }).join('');
 }
@@ -2100,6 +2101,37 @@ function flFeeCell(a, kind, due, paidAt, d){
     <span class="cell-val${!due?' empty':''}" style="cursor:pointer" title="${na?'No option fee — click to add a due date':'Click to change'}" onclick="editFLFeeDate(this,'${escJs(ref)}','${dueField}')">${due ? fmtDate(due) : (na ? 'N/A' : '—')}${na ? ' <span style="font-size:10.5px;color:var(--navy);text-decoration:underline">+ add</span>' : ''}</span>
     ${na ? '' : `<label style="display:block;margin-top:4px;font-size:11px;cursor:pointer;color:${paidAt?'#15803d':'var(--t2,#4b5563)'}" title="Tick when paid">
       <input type="checkbox" ${paidAt?'checked':''} onchange="setNYData('${escJs(ref)}',{${paidField}: this.checked ? new Date().toISOString() : null});renderFinishLine()" style="vertical-align:-2px;margin:0 4px 0 0">${paidAt ? 'Paid ' + fmtDate(toNYDate(paidAt)) : 'Paid?'}</label>`}</td>`;
+}
+// Finish Line "VMU/IPT Remarks": the same remarks as the applicant's VMU/IPT Remarks tab. Shows the latest one;
+// clicking lets staff type a new remark, which is added to that tab (with their name and the time), not a separate note.
+function flRemarkCell(ref){
+  const e = latestNotes[ref] || {}, h = e.remark;
+  const text = h ? String(h.content||'').replace(/^💬 /,'') : '';
+  const more = e.remarkCount > 1 ? ` · +${e.remarkCount-1}` : '';
+  return `<td class="note-cell" onclick="addFLRemark(this,'${escJs(ref)}')" title="${h ? esc(text) + ' — click to add a new remark' : 'Click to add a remark'}">${h
+    ? `<div class="note-txt">${esc(text)}</div><div class="note-meta">${fmtDate(h.created_at)} · ${esc(h.staff_name||'')}${more}</div>`
+    : '<span class="cell-val empty">—</span>'}</td>`;
+}
+function addFLRemark(td, ref){
+  if(td.querySelector('textarea')) return;
+  const box = document.createElement('textarea');
+  box.placeholder = 'New VMU/IPT remark… (Enter to save, Esc to cancel)';
+  box.style.cssText = 'width:100%;min-width:200px;min-height:54px;border:1.5px solid var(--coral);border-radius:4px;padding:4px 6px;font-size:12px;font-family:Inter,sans-serif;outline:none;resize:vertical';
+  box.onclick = e => e.stopPropagation();
+  td.innerHTML = ''; td.appendChild(box); box.focus();
+  let done = false;
+  const finish = async (save) => {
+    if(done) return; done = true;
+    const text = box.value.trim();
+    if(save && text){
+      await insertHistory(ref, 'remark', '💬 ' + text);
+      noteSaved(ref, 'remark', '💬 ' + text);
+      toast('VMU/IPT remark saved ✓');
+    }
+    renderFinishLine();
+  };
+  box.onkeydown = e => { if(e.key === 'Enter' && !e.shiftKey){ e.preventDefault(); finish(true); } if(e.key === 'Escape') finish(false); };
+  box.onblur = () => finish(true);
 }
 function editFLFeeDate(el, ref, field){
   if(el.querySelector('input')) return;
