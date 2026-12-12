@@ -369,7 +369,7 @@ td.note-cell{min-width:170px;max-width:240px;white-space:normal;cursor:pointer;v
         <div id="finish-line-section" style="display:none;margin-top:24px">
           <div class="sh"><span class="st">🏁 Finish Line — Agreement Issued</span><span class="sa" onclick="showView('applications')">View all →</span></div>
           <div class="tc tc-scroll"><table>
-            <thead><tr><th>R#</th><th>Applicant</th><th>Unit</th><th>Move-in</th><th>Move-out</th><th>Agreement Date</th><th>Option Fee Due Date</th><th>Balance / Payment Due Date</th><th>VMU/IPT Remarks</th></tr></thead>
+            <thead><tr><th>R#</th><th>Applicant</th><th>Unit</th><th>Move-in</th><th>Move-out</th><th>Agreement Date</th><th>Option Fee Due Date</th><th>Balance / Payment Due Date</th><th>Remarks/Comments</th></tr></thead>
             <tbody id="finish-line-tbody"><tr class="loading-row"><td colspan="9">No agreements issued yet</td></tr></tbody>
           </table></div>
         </div>
@@ -432,7 +432,7 @@ td.note-cell{min-width:170px;max-width:240px;white-space:normal;cursor:pointer;v
           </div>
           <div id="group-filter-bar" style="display:none"></div>
           <table>
-            <thead><tr><th>Copy</th><th>Date of Submission</th><th>Status</th><th>Season</th><th>Applicant</th><th>Source</th><th>Unit</th><th>Move-in</th><th>Move-out</th><th>Monthly Rent</th><th>VMU Date</th><th>IPT Date</th><th>VMU/IPT Remarks</th><th>FOMO!</th><th>Student Status</th><th>Prev. Accommodation</th><th>Commission %</th><th>Commission Amount</th></tr></thead>
+            <thead><tr><th>Copy</th><th>Date of Submission</th><th>Status</th><th>Season</th><th>Applicant</th><th>Source</th><th>Unit</th><th>Move-in</th><th>Move-out</th><th>Monthly Rent</th><th>VMU Date</th><th>IPT Date</th><th>Remarks/Comments</th><th>FOMO!</th><th>Student Status</th><th>Prev. Accommodation</th><th>Commission %</th><th>Commission Amount</th></tr></thead>
             <tbody id="apps-tbody"><tr class="loading-row"><td colspan="14">Loading…</td></tr></tbody>
           </table>
         </div>
@@ -473,7 +473,7 @@ td.note-cell{min-width:170px;max-width:240px;white-space:normal;cursor:pointer;v
       <div class="ph"><div><div class="pt">Drop</div><div class="ps-sub">To Drop & Drop Out applications</div></div></div>
       <div class="pc"><div class="tc tc-scroll">
         <table>
-          <thead><tr><th>Copy</th><th>Date</th><th>Status</th><th>Season</th><th>Applicant</th><th>Source</th><th>Unit</th><th>Move-in</th><th>Move-out</th><th>Monthly Rent</th><th>VMU Date</th><th>IPT Date</th><th>VMU/IPT Remarks</th><th>FOMO!</th><th>Student Status</th><th>Prev. Accommodation</th><th>Commission %</th><th>Commission Amount</th></tr></thead>
+          <thead><tr><th>Copy</th><th>Date</th><th>Status</th><th>Season</th><th>Applicant</th><th>Source</th><th>Unit</th><th>Move-in</th><th>Move-out</th><th>Monthly Rent</th><th>VMU Date</th><th>IPT Date</th><th>Remarks/Comments</th><th>FOMO!</th><th>Student Status</th><th>Prev. Accommodation</th><th>Commission %</th><th>Commission Amount</th></tr></thead>
           <tbody id="drop-tbody"><tr class="loading-row"><td colspan="17">No dropped applications</td></tr></tbody>
         </table>
       </div></div>
@@ -484,7 +484,7 @@ td.note-cell{min-width:170px;max-width:240px;white-space:normal;cursor:pointer;v
       <div class="ph"><div><div class="pt">Completed</div><div class="ps-sub">Payment Received / Finalized</div></div></div>
       <div class="pc"><div class="tc tc-scroll">
         <table>
-          <thead><tr><th>Copy</th><th>Date</th><th>Status</th><th>Season</th><th>Applicant</th><th>Source</th><th>Reservation #</th><th>Unit</th><th>Move-in</th><th>Move-out</th><th>Monthly Rent</th><th>VMU Date</th><th>IPT Date</th><th>VMU/IPT Remarks</th><th>FOMO!</th><th>Student Status</th><th>Prev. Accommodation</th><th>Commission %</th><th>Commission Amount</th></tr></thead>
+          <thead><tr><th>Copy</th><th>Date</th><th>Status</th><th>Season</th><th>Applicant</th><th>Source</th><th>Reservation #</th><th>Unit</th><th>Move-in</th><th>Move-out</th><th>Monthly Rent</th><th>VMU Date</th><th>IPT Date</th><th>Remarks/Comments</th><th>FOMO!</th><th>Student Status</th><th>Prev. Accommodation</th><th>Commission %</th><th>Commission Amount</th></tr></thead>
           <tbody id="completed-tbody"><tr class="loading-row"><td colspan="18">No completed applications</td></tr></tbody>
         </table>
       </div></div>
@@ -692,8 +692,8 @@ td.note-cell{min-width:170px;max-width:240px;white-space:normal;cursor:pointer;v
     </div>
     <div id="tab-remarks" class="ptc">
       <div class="isec">
-        <div class="isec-title">Remarks</div>
-        <textarea class="notes-area" id="remarks-text" placeholder="Add a remark…" style="min-height:100px"></textarea>
+        <div class="isec-title">Remarks/Comments</div>
+        <textarea class="notes-area" id="remarks-text" placeholder="Add a remark or comment…" style="min-height:100px"></textarea>
         <button class="notes-save-btn" onclick="saveRemarks()">Save Remark</button>
       </div>
       <div class="isec"><div class="isec-title">Remarks History</div><div id="remarks-list"></div></div>
@@ -1826,7 +1826,7 @@ function renderWeeklyPage(){
         <td>${form}<div class="wk-sub2">${esc(String(d.lead_source || a.formsite_source || '').trim() || '—')}</div></td>
         <td>${fmtDate(a.created_at)}</td></tr>`;
     };
-    return `<table class="wk-people"><thead><tr><th>Applicant</th><th>Status</th><th>Season</th><th>Unit</th><th>Stay</th><th>Monthly rent</th><th>VMU</th><th>IPT</th><th>VMU/IPT Remarks</th><th>FOMO!</th><th>Form · where from</th><th>Submitted</th></tr></thead><tbody>${w.list.map(row).join('')}</tbody></table>`;
+    return `<table class="wk-people"><thead><tr><th>Applicant</th><th>Status</th><th>Season</th><th>Unit</th><th>Stay</th><th>Monthly rent</th><th>VMU</th><th>IPT</th><th>Remarks/Comments</th><th>FOMO!</th><th>Form · where from</th><th>Submitted</th></tr></thead><tbody>${w.list.map(row).join('')}</tbody></table>`;
   };
   const num = (v, color) => v ? `<span class="wk-pill" style="background:${color}">${v}</span>` : '<span class="wk-zero">0</span>';
   const tag = w => w.cur ? '<span class="wk-tag">this week</span>' : '';
@@ -1872,7 +1872,7 @@ function issueBadge(a){
   const list = appIssues(a);
   return list.length ? `<span title="${esc(list.join('\n'))}" style="display:inline-block;margin-top:3px;font-size:10.5px;font-weight:600;color:#92400E;background:#FEF3C7;border:1px solid #F59E0B;border-radius:10px;padding:1px 8px">⚠ ${list.length === 1 ? esc(list[0]) : list.length + ' things to check'}</span>` : '';
 }
-// Latest VMU/IPT remark and FOMO! note per application, for the table columns (one download for all)
+// Latest remark/comment and FOMO! note per application, for the table columns (one download for all)
 let latestNotes = {};          // ref -> { remark: {...}, fomo: {...}, remarkCount, fomoCount }
 let latestNotesAt = 0, latestNotesLoading = null;
 function loadLatestNotes(force){
@@ -2102,7 +2102,7 @@ function flFeeCell(a, kind, due, paidAt, d){
     ${na ? '' : `<label style="display:block;margin-top:4px;font-size:11px;cursor:pointer;color:${paidAt?'#15803d':'var(--t2,#4b5563)'}" title="Tick when paid">
       <input type="checkbox" ${paidAt?'checked':''} onchange="setNYData('${escJs(ref)}',{${paidField}: this.checked ? new Date().toISOString() : null});renderFinishLine()" style="vertical-align:-2px;margin:0 4px 0 0">${paidAt ? 'Paid ' + fmtDate(toNYDate(paidAt)) : 'Paid?'}</label>`}</td>`;
 }
-// Finish Line "VMU/IPT Remarks": the same remarks as the applicant's VMU/IPT Remarks tab. Shows the latest one;
+// Finish Line "Remarks/Comments": the same remarks as the applicant's Remarks/Comments tab. Shows the latest one;
 // clicking lets staff type a new remark, which is added to that tab (with their name and the time), not a separate note.
 function flRemarkCell(ref){
   const e = latestNotes[ref] || {}, h = e.remark;
@@ -2115,7 +2115,7 @@ function flRemarkCell(ref){
 function addFLRemark(td, ref){
   if(td.querySelector('textarea')) return;
   const box = document.createElement('textarea');
-  box.placeholder = 'New VMU/IPT remark… (Enter to save, Esc to cancel)';
+  box.placeholder = 'New remark / comment… (Enter to save, Esc to cancel)';
   box.style.cssText = 'width:100%;min-width:200px;min-height:54px;border:1.5px solid var(--coral);border-radius:4px;padding:4px 6px;font-size:12px;font-family:Inter,sans-serif;outline:none;resize:vertical';
   box.onclick = e => e.stopPropagation();
   td.innerHTML = ''; td.appendChild(box); box.focus();
@@ -2126,7 +2126,7 @@ function addFLRemark(td, ref){
     if(save && text){
       await insertHistory(ref, 'remark', '💬 ' + text);
       noteSaved(ref, 'remark', '💬 ' + text);
-      toast('VMU/IPT remark saved ✓');
+      toast('Remark saved ✓');
     }
     renderFinishLine();
   };
@@ -2565,7 +2565,7 @@ function renderTable(){
 
   document.querySelector('#view-applications thead tr').innerHTML = `
     <th>Copy</th><th>Date of Submission</th><th>Status</th><th>Season</th><th>Applicant</th><th>Source</th><th>Unit</th><th>Move-in</th><th>Move-out</th>
-    <th>Monthly Rent</th><th>VMU Date</th><th>IPT Date</th><th>VMU/IPT Remarks</th><th>FOMO!</th><th>Student Status</th><th>Prev. Accommodation</th><th>Commission %</th><th>Commission Amount</th>`;
+    <th>Monthly Rent</th><th>VMU Date</th><th>IPT Date</th><th>Remarks/Comments</th><th>FOMO!</th><th>Student Status</th><th>Prev. Accommodation</th><th>Commission %</th><th>Commission Amount</th>`;
 
   tbody.innerHTML = filtered.map(a=>appRow(a, false, groups)).join('');
 }
@@ -2615,7 +2615,7 @@ function openPanel(ref, fresh){
 
   // Build tabs dynamically
   const tabNames = ['licensee','booking','documents','remarks','fomo','notes'];
-  const tabLabels = { licensee: isNY ? 'Applicant' : 'Licensee', booking: 'Booking', documents: 'Documents', remarks: 'VMU/IPT Remarks', fomo: 'FOMO!', notes: 'History' };
+  const tabLabels = { licensee: isNY ? 'Applicant' : 'Licensee', booking: 'Booking', documents: 'Documents', remarks: 'Remarks/Comments', fomo: 'FOMO!', notes: 'History' };
   document.getElementById('pan-tabs').innerHTML = tabNames.map((t,i)=>`<div class="ptab${i===0?' on':''}" onclick="switchTab('${t}')">${tabLabels[t]}</div>`).join('');
 
   // Licensee tab
