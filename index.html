@@ -1835,7 +1835,7 @@ function renderWeeklyPage(){
   document.getElementById('wk-cards').innerHTML =
     card('This week', t.total, wkLabel(t)) +
     card('Last week', l.total, l.m ? wkLabel(l) : '') +
-    card('Renewals this week', t.ren, `Last week: ${l.ren || 0}`);
+    card('Renewals this week', t.ren, `Last week: ${l.ren || 0}`, 'border-left:4px solid #0d9488');
   const sum = k => W.reduce((n,w)=>n+w[k],0);
   // Who applied that week: name (opens the application), status, form, where from
   // Who applied that week — a small table with what management needs to see at a glance
@@ -1868,7 +1868,7 @@ function renderWeeklyPage(){
     return `<table class="wk-people"><thead><tr><th>Applicant</th><th>Status</th><th>Season</th><th>Unit</th><th>Stay</th><th>Monthly rent</th><th>VMU</th><th>IPT</th><th>Remarks/Comments</th><th>FOMO!</th><th>Form · where from</th><th>Submitted</th></tr></thead><tbody>${w.list.map(row).join('')}</tbody></table>`;
   };
   // Renewals that week: student(s), unit, stay, agreement date, fees paid, status
-  const renewalsList = w => !w.renList.length ? '' : `<div style="font-weight:700;color:var(--t1);margin:${w.total?'14px':'0'} 0 6px">Renewals (${w.renList.length})</div>
+  const renewalsList = w => !w.renList.length ? '' : `<div style="font-weight:700;color:#0d9488;margin:${w.total?'14px':'0'} 0 6px">Renewals (${w.renList.length})</div>
     <table class="wk-people"><thead><tr><th>Student(s)</th><th>Unit</th><th>Stay</th><th>Agreement date</th><th>Option fee</th><th>Balance / Payment</th><th>Status</th></tr></thead><tbody>${w.renList.map(r => {
       const fee = (due, paid) => paid ? `<span style="color:#15803d">Paid ${fmtDate(toNYDate(paid))}</span>` : (due ? 'Due ' + fmtDate(due) : '—');
       return `<tr><td><b>${esc(((r.first_name||'')+' '+(r.last_name||'')).trim())}</b>${r.student2_name ? `<div><b>&amp; ${esc(r.student2_name)}</b></div>` : ''}</td>
@@ -1879,11 +1879,11 @@ function renderWeeklyPage(){
   const num = (v, color) => v ? `<span class="wk-pill" style="background:${color}">${v}</span>` : '<span class="wk-zero">0</span>';
   const tag = w => w.cur ? '<span class="wk-tag">this week</span>' : '';
   document.getElementById('wk-status').innerHTML =
-    `<thead><tr><th>Week (Mon – Sun)</th>${WK_GROUPS.map(g=>`<th style="color:${g[2]}" title="${g[3]}">${g[1]}</th>`).join('')}<th>Total</th><th>% Completed</th><th style="color:var(--navy)">Renewals</th></tr></thead><tbody>` +
-    W.map((w,i) => `<tr class="wk-row ${w.cur?'wk-cur':''}${i>=4?' wk-old':''}" ${i>=4?'style="display:none"':''} onclick="const d=document.getElementById('wk-p${i}');d.style.display=d.style.display==='none'?'':'none';if(d.style.display==='')loadWeekRemarks(d)"><td>${(w.total||w.ren)?'▸ ':''}${wkLabel(w)}${tag(w)}</td>${WK_GROUPS.map(g=>`<td>${num(w[g[0]], g[2])}</td>`).join('')}<td class="tot">${w.total}</td><td>${wkPct(w.done,w.total)}</td><td>${num(w.ren, 'var(--navy)')}</td></tr>
+    `<thead><tr><th>Week (Mon – Sun)</th><th style="color:#0d9488" title="Renewals with their agreement date in that week">Renewals</th>${WK_GROUPS.map(g=>`<th style="color:${g[2]}" title="${g[3]}">${g[1]}</th>`).join('')}<th>Total</th><th>% Completed</th></tr></thead><tbody>` +
+    W.map((w,i) => `<tr class="wk-row ${w.cur?'wk-cur':''}${i>=4?' wk-old':''}" ${i>=4?'style="display:none"':''} onclick="const d=document.getElementById('wk-p${i}');d.style.display=d.style.display==='none'?'':'none';if(d.style.display==='')loadWeekRemarks(d)"><td>${(w.total||w.ren)?'▸ ':''}${wkLabel(w)}${tag(w)}</td><td>${num(w.ren, '#0d9488')}</td>${WK_GROUPS.map(g=>`<td>${num(w[g[0]], g[2])}</td>`).join('')}<td class="tot">${w.total}</td><td>${wkPct(w.done,w.total)}</td></tr>
       <tr class="wk-detail" id="wk-p${i}" style="display:none"><td colspan="${WK_GROUPS.length+4}">${w.total ? people(w) : (w.ren ? '' : 'No applications this week.')}${renewalsList(w)}</td></tr>`).join('') +
     (W.length > 4 ? `<tr class="wk-more" onclick="toggleOlderWeeks(this)"><td colspan="${WK_GROUPS.length+4}"><span class="wk-arrow">▸</span> Show earlier weeks (${W.length-4})</td></tr>` : '') +
-    `<tr class="wk-all"><td>All weeks</td>${WK_GROUPS.map(g=>`<td style="color:${g[2]}">${sum(g[0])}</td>`).join('')}<td class="tot">${total}</td><td>${wkPct(sum('done'),total)}</td><td style="color:var(--navy)">${sum('ren')}</td></tr></tbody>`;
+    `<tr class="wk-all"><td>All weeks</td><td style="color:#0d9488">${sum('ren')}</td>${WK_GROUPS.map(g=>`<td style="color:${g[2]}">${sum(g[0])}</td>`).join('')}<td class="tot">${total}</td><td>${wkPct(sum('done'),total)}</td></tr></tbody>`;
   const z = v => v ? v : '<span class="wk-zero">0</span>';
   document.getElementById('wk-form').innerHTML =
     `<thead><tr><th>Week (Mon – Sun)</th><th>Total</th><th>Booking Engine</th><th>Formsite International</th><th>Formsite Domestic</th></tr></thead><tbody>` +
