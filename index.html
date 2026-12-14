@@ -598,6 +598,7 @@ td.note-cell{min-width:170px;max-width:240px;white-space:normal;cursor:pointer;v
     <div class="igrid" style="gap:12px;margin-bottom:12px">
       <div><div class="il-l">First Name</div><input id="rn-first" class="notes-area" style="min-height:0;padding:7px 10px" placeholder="First name"></div>
       <div><div class="il-l">Last Name</div><input id="rn-last" class="notes-area" style="min-height:0;padding:7px 10px" placeholder="Last name"></div>
+      <div style="grid-column:1/-1"><div class="il-l">2nd student on the same agreement <span style="font-weight:400;color:var(--t3)">(optional)</span></div><input id="rn-student2" class="notes-area" style="min-height:0;padding:7px 10px" placeholder="Full name, e.g. Ben Lee"></div>
       <div><div class="il-l">Reservation #</div><input id="rn-res" class="notes-area" style="min-height:0;padding:7px 10px" placeholder="R#"></div>
       <div><div class="il-l">Unit</div><input id="rn-unit" class="notes-area" style="min-height:0;padding:7px 10px" placeholder="Unit"></div>
       <div><div class="il-l">Move-in</div><input id="rn-movein" type="date" class="notes-area" style="min-height:0;padding:7px 10px"></div>
@@ -1441,7 +1442,7 @@ function renderRenewalsPage(){
   tbody.innerHTML = filtered.map(r=>`
     <tr>
       <td class="editable-cell" onclick="editRenewalCell(this,'${escJs(r.id)}','reservation_no','text')"><span class="cell-val${!r.reservation_no?' empty':''}">${esc(r.reservation_no||'—')}</span></td>
-      <td><div class="td-name">${esc((r.first_name||'')+' '+(r.last_name||''))}</div></td>
+      ${renewalNameCell(r)}
       <td class="editable-cell" onclick="editRenewalCell(this,'${escJs(r.id)}','unit','text')"><span class="cell-val${!r.unit?' empty':''}">${esc(r.unit||'—')}</span></td>
       <td class="editable-cell" onclick="editRenewalCell(this,'${escJs(r.id)}','move_in','date')"><span class="cell-val${!r.move_in?' empty':''}">${r.move_in?fmtMoveDate(r.move_in):'—'}</span></td>
       <td class="editable-cell" onclick="editRenewalCell(this,'${escJs(r.id)}','move_out','date')"><span class="cell-val${!r.move_out?' empty':''}">${r.move_out?fmtMoveDate(r.move_out):'—'}</span></td>
@@ -1486,6 +1487,38 @@ async function tickRenewalFee(id, fee, on){
   renderRenewals(); renderRenewalsPage();
 }
 
+// Applicant(s) on the renewal: one agreement can cover two students — the 2nd name shows under the first.
+// Click "+ 2nd student" (or the 2nd name) to add or change it; clear it to remove.
+function renewalNameCell(r){
+  const s2 = String(r.student2_name||'').trim();
+  return `<td><div class="td-name">${esc((r.first_name||'')+' '+(r.last_name||''))}</div>
+    <div class="td-email" style="cursor:pointer" title="${s2 ? 'Click to change the 2nd student' : 'Add a 2nd student on the same agreement'}" onclick="editRenewalStudent2(this,'${escJs(r.id)}')">${s2
+      ? `<span class="td-name" style="font-size:inherit">&amp; ${esc(s2)}</span>`
+      : '<span style="font-size:10.5px;color:var(--navy);text-decoration:underline">+ 2nd student</span>'}</div></td>`;
+}
+function editRenewalStudent2(el, id){
+  if(el.querySelector('input')) return;
+  const row = renewalRows.find(r => String(r.id) === String(id));
+  const input = document.createElement('input');
+  input.value = (row && row.student2_name) || ''; input.placeholder = 'Full name (blank = none)';
+  input.style.cssText = 'width:100%;min-width:150px;border:1.5px solid var(--coral);border-radius:4px;padding:3px 6px;font-size:12px;font-family:Inter,sans-serif;outline:none';
+  input.onclick = e => e.stopPropagation();
+  el.innerHTML = ''; el.appendChild(input); input.focus();
+  let done = false;
+  const save = async (keep) => {
+    if(done) return; done = true;
+    const v = input.value.trim() || null;
+    if(keep && row && v !== (row.student2_name || null)){
+      const res = await fetch(`${SUPABASE_URL}/rest/v1/renewals?id=eq.${id}`, { method:'PATCH', headers:{...SB_HEADERS,'Content-Type':'application/json','Prefer':'return=minimal'}, body: JSON.stringify({ student2_name: v }) }).catch(()=>({ ok:false }));
+      if(res.ok){ row.student2_name = v; toast(v ? '2nd student saved ✓' : '2nd student removed'); }
+      else toast('⚠️ Not saved — the renewals table needs the 2nd student column (run the SQL)');
+    }
+    renderRenewals(); renderRenewalsPage();
+  };
+  input.onblur = () => save(true);
+  input.onkeydown = e => { if(e.key === 'Enter') input.blur(); if(e.key === 'Escape') save(false); };
+}
+
 function calcRenewalIncentive(r){
   const rate = parseFloat((r.monthly_rate||'').replace(/[$,]/g,'').trim());
   const pct = parseFloat((r.incentives_pct||'').replace('%','').trim());
@@ -1502,7 +1535,7 @@ function renderRenewals(){
   tbody.innerHTML = active.map(r=>`
     <tr>
       <td class="editable-cell" onclick="editRenewalCell(this,'${escJs(r.id)}','reservation_no','text')"><span class="cell-val${!r.reservation_no?' empty':''}">${esc(r.reservation_no||'—')}</span></td>
-      <td><div class="td-name">${esc((r.first_name||'')+' '+(r.last_name||''))}</div></td>
+      ${renewalNameCell(r)}
       <td class="editable-cell" onclick="editRenewalCell(this,'${escJs(r.id)}','unit','text')"><span class="cell-val${!r.unit?' empty':''}">${esc(r.unit||'—')}</span></td>
       <td class="editable-cell" onclick="editRenewalCell(this,'${escJs(r.id)}','move_in','date')"><span class="cell-val${!r.move_in?' empty':''}">${r.move_in?fmtMoveDate(r.move_in):'—'}</span></td>
       <td class="editable-cell" onclick="editRenewalCell(this,'${escJs(r.id)}','move_out','date')"><span class="cell-val${!r.move_out?' empty':''}">${r.move_out?fmtMoveDate(r.move_out):'—'}</span></td>
@@ -2038,6 +2071,7 @@ function openAddRenewal(){
   const due = addDaysISO(today, 2);
   document.getElementById('rn-first').value='';
   document.getElementById('rn-last').value='';
+  document.getElementById('rn-student2').value='';
   document.getElementById('rn-res').value='';
   document.getElementById('rn-unit').value='';
   document.getElementById('rn-movein').value='';
@@ -2056,6 +2090,7 @@ async function saveNewRenewal(){
     property:       currentProperty,
     first_name:     document.getElementById('rn-first').value.trim(),
     last_name:      document.getElementById('rn-last').value.trim(),
+    student2_name:  document.getElementById('rn-student2').value.trim() || null,
     reservation_no: document.getElementById('rn-res').value.trim(),
     unit:           document.getElementById('rn-unit').value.trim(),
     move_in:        document.getElementById('rn-movein').value || null,
