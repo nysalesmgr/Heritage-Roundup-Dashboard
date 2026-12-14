@@ -1492,8 +1492,8 @@ async function tickRenewalFee(id, fee, on){
 function renewalNameCell(r){
   const s2 = String(r.student2_name||'').trim();
   return `<td><div class="td-name">${esc((r.first_name||'')+' '+(r.last_name||''))}</div>
-    <div class="td-email" style="cursor:pointer" title="${s2 ? 'Click to change the 2nd student' : 'Add a 2nd student on the same agreement'}" onclick="editRenewalStudent2(this,'${escJs(r.id)}')">${s2
-      ? `<span class="td-name" style="font-size:inherit">&amp; ${esc(s2)}</span>`
+    <div class="${s2 ? 'td-name' : 'td-email'}" style="cursor:pointer" title="${s2 ? 'Click to change the 2nd student' : 'Add a 2nd student on the same agreement'}" onclick="editRenewalStudent2(this,'${escJs(r.id)}')">${s2
+      ? `&amp; ${esc(s2)}`
       : '<span style="font-size:10.5px;color:var(--navy);text-decoration:underline">+ 2nd student</span>'}</div></td>`;
 }
 function editRenewalStudent2(el, id){
@@ -1871,7 +1871,7 @@ function renderWeeklyPage(){
   const renewalsList = w => !w.renList.length ? '' : `<div style="font-weight:700;color:var(--t1);margin:${w.total?'14px':'0'} 0 6px">Renewals (${w.renList.length})</div>
     <table class="wk-people"><thead><tr><th>Student(s)</th><th>Unit</th><th>Stay</th><th>Agreement date</th><th>Option fee</th><th>Balance / Payment</th><th>Status</th></tr></thead><tbody>${w.renList.map(r => {
       const fee = (due, paid) => paid ? `<span style="color:#15803d">Paid ${fmtDate(toNYDate(paid))}</span>` : (due ? 'Due ' + fmtDate(due) : '—');
-      return `<tr><td><b>${esc(((r.first_name||'')+' '+(r.last_name||'')).trim())}</b>${r.student2_name ? `<div class="wk-sub2">&amp; ${esc(r.student2_name)}</div>` : ''}</td>
+      return `<tr><td><b>${esc(((r.first_name||'')+' '+(r.last_name||'')).trim())}</b>${r.student2_name ? `<div><b>&amp; ${esc(r.student2_name)}</b></div>` : ''}</td>
         <td>${esc(r.unit||'—')}</td><td>${r.move_in ? fmtMoveDate(r.move_in) : '—'} – ${r.move_out ? fmtMoveDate(r.move_out) : '—'}</td>
         <td>${r.agr_date ? fmtDate(r.agr_date) : '—'}</td><td>${(r.option_fee_due || r.option_fee_paid_at) ? fee(r.option_fee_due, r.option_fee_paid_at) : 'N/A'}</td>
         <td>${fee(r.balance_fee_due, r.balance_fee_paid_at)}</td><td>${esc(r.renewal_status || 'Active')}</td></tr>`;
