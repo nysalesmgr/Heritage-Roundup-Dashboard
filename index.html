@@ -1351,7 +1351,7 @@ function showView(v){
   if(v==='renewals'){ renderRenewalsPage(); }
   if(v==='drop'){ renderDropPage(); }
   if(v==='completed'){ renderCompletedPage(); }
-  if(v==='weekly'){ renderWeeklyPage(); }
+  if(v==='weekly'){ renderWeeklyPage(); loadRenewals().then(() => { if(document.getElementById('view-weekly').classList.contains('on')) renderWeeklyPage(); }); }
   if(v==='blacklist'){ renderBlacklistPage(); }
 }
 
@@ -1766,15 +1766,19 @@ const wkFmtY = d => wkFmt(d)+' '+d.getUTCFullYear();
 const wkPct = (n,t) => t ? Math.round(n/t*100)+'%' : '–';
 function weeklyData(){
   const rows = apps.filter(a => a._property===currentProperty && !a._parent_ref && a.created_at);
-  if(!rows.length) return [];
+  // Renewals count in the week of their agreement date (or the day they were added, if no agreement date yet)
+  const rens = renewalRows.filter(r => (r.property || currentProperty) === currentProperty)
+    .map(r => ({ r, day: wkDay(toNYDate(r.agr_date || r.created_at || '') || '') })).filter(x => !isNaN(x.day));
+  if(!rows.length && !rens.length) return [];
   const days = rows.map(a => ({ a, day: wkDay(toNYDate(a.created_at)) })).filter(x => !isNaN(x.day));
-  const first = wkMonday(new Date(Math.min(...days.map(x=>x.day.getTime()))));
+  const first = wkMonday(new Date(Math.min(...days.map(x=>x.day.getTime()), ...rens.map(x=>x.day.getTime()))));
   const cur = wkMonday(wkDay(nyDateISO(new Date())));
   const out = [];
   for(let m = cur; m >= first; m = new Date(m.getTime()-7*864e5)){
     const end = new Date(m.getTime()+7*864e5);
     const inWeek = days.filter(x => x.day >= m && x.day < end).map(x => x.a);
-    const w = { m, sun: new Date(m.getTime()+6*864e5), cur: +m===+cur, total: inWeek.length, progress:0, agr:0, done:0, drop:0, be:0, fi:0, fd:0, leads:{}, list: inWeek.slice().sort((a,b)=>new Date(a.created_at)-new Date(b.created_at)) };
+    const renList = rens.filter(x => x.day >= m && x.day < end).map(x => x.r);
+    const w = { m, sun: new Date(m.getTime()+6*864e5), cur: +m===+cur, total: inWeek.length, ren: renList.length, renList, progress:0, agr:0, done:0, drop:0, be:0, fi:0, fd:0, leads:{}, list: inWeek.slice().sort((a,b)=>new Date(a.created_at)-new Date(b.created_at)) };
     inWeek.forEach(a => {
       w[wkGroup(a.status)]++;
       if(a._source === 'Booking Engine') w.be++; else if(a._source === 'Domestic') w.fd++; else w.fi++;
@@ -1823,14 +1827,15 @@ function renderWeeklyPage(){
   const W = weeklyData();
   const city = currentProperty === 'boston' ? 'Boston' : 'New York';
   document.getElementById('wk-sub').textContent = `${city} · applications per week · Monday to Sunday, New York time`;
-  const empty = '<tr class="loading-row"><td colspan="7">No applications yet</td></tr>';
+  const empty = '<tr class="loading-row"><td colspan="8">No applications yet</td></tr>';
   if(!W.length){ document.getElementById('wk-cards').innerHTML=''; document.getElementById('wk-status').innerHTML = empty; document.getElementById('wk-form').innerHTML = empty; return; }
   const t = W[0], l = W[1] || { total:0 }, total = W.reduce((n,w)=>n+w.total,0);
   const card = (lab, v, sub, style='') => `<div class="wk-card" style="${style}"><div class="l">${lab}</div><div class="v">${v}</div><div class="s">${sub}</div></div>`;
   const wkLabel = w => `${wkFmt(w.m)} – ${wkFmtY(w.sun)}`;
   document.getElementById('wk-cards').innerHTML =
     card('This week', t.total, wkLabel(t)) +
-    card('Last week', l.total, l.m ? wkLabel(l) : '');
+    card('Last week', l.total, l.m ? wkLabel(l) : '') +
+    card('Renewals this week', t.ren, `Last week: ${l.ren || 0}`);
   const sum = k => W.reduce((n,w)=>n+w[k],0);
   // Who applied that week: name (opens the application), status, form, where from
   // Who applied that week — a small table with what management needs to see at a glance
@@ -1862,14 +1867,23 @@ function renderWeeklyPage(){
     };
     return `<table class="wk-people"><thead><tr><th>Applicant</th><th>Status</th><th>Season</th><th>Unit</th><th>Stay</th><th>Monthly rent</th><th>VMU</th><th>IPT</th><th>Remarks/Comments</th><th>FOMO!</th><th>Form · where from</th><th>Submitted</th></tr></thead><tbody>${w.list.map(row).join('')}</tbody></table>`;
   };
+  // Renewals that week: student(s), unit, stay, agreement date, fees paid, status
+  const renewalsList = w => !w.renList.length ? '' : `<div style="font-weight:700;color:var(--t1);margin:${w.total?'14px':'0'} 0 6px">Renewals (${w.renList.length})</div>
+    <table class="wk-people"><thead><tr><th>Student(s)</th><th>Unit</th><th>Stay</th><th>Agreement date</th><th>Option fee</th><th>Balance / Payment</th><th>Status</th></tr></thead><tbody>${w.renList.map(r => {
+      const fee = (due, paid) => paid ? `<span style="color:#15803d">Paid ${fmtDate(toNYDate(paid))}</span>` : (due ? 'Due ' + fmtDate(due) : '—');
+      return `<tr><td><b>${esc(((r.first_name||'')+' '+(r.last_name||'')).trim())}</b>${r.student2_name ? `<div class="wk-sub2">&amp; ${esc(r.student2_name)}</div>` : ''}</td>
+        <td>${esc(r.unit||'—')}</td><td>${r.move_in ? fmtMoveDate(r.move_in) : '—'} – ${r.move_out ? fmtMoveDate(r.move_out) : '—'}</td>
+        <td>${r.agr_date ? fmtDate(r.agr_date) : '—'}</td><td>${(r.option_fee_due || r.option_fee_paid_at) ? fee(r.option_fee_due, r.option_fee_paid_at) : 'N/A'}</td>
+        <td>${fee(r.balance_fee_due, r.balance_fee_paid_at)}</td><td>${esc(r.renewal_status || 'Active')}</td></tr>`;
+    }).join('')}</tbody></table>`;
   const num = (v, color) => v ? `<span class="wk-pill" style="background:${color}">${v}</span>` : '<span class="wk-zero">0</span>';
   const tag = w => w.cur ? '<span class="wk-tag">this week</span>' : '';
   document.getElementById('wk-status').innerHTML =
-    `<thead><tr><th>Week (Mon – Sun)</th>${WK_GROUPS.map(g=>`<th style="color:${g[2]}" title="${g[3]}">${g[1]}</th>`).join('')}<th>Total</th><th>% Completed</th></tr></thead><tbody>` +
-    W.map((w,i) => `<tr class="wk-row ${w.cur?'wk-cur':''}${i>=4?' wk-old':''}" ${i>=4?'style="display:none"':''} onclick="const d=document.getElementById('wk-p${i}');d.style.display=d.style.display==='none'?'':'none';if(d.style.display==='')loadWeekRemarks(d)"><td>${w.total?'▸ ':''}${wkLabel(w)}${tag(w)}</td>${WK_GROUPS.map(g=>`<td>${num(w[g[0]], g[2])}</td>`).join('')}<td class="tot">${w.total}</td><td>${wkPct(w.done,w.total)}</td></tr>
-      <tr class="wk-detail" id="wk-p${i}" style="display:none"><td colspan="${WK_GROUPS.length+3}">${w.total ? people(w) : 'No applications this week.'}</td></tr>`).join('') +
-    (W.length > 4 ? `<tr class="wk-more" onclick="toggleOlderWeeks(this)"><td colspan="${WK_GROUPS.length+3}"><span class="wk-arrow">▸</span> Show earlier weeks (${W.length-4})</td></tr>` : '') +
-    `<tr class="wk-all"><td>All weeks</td>${WK_GROUPS.map(g=>`<td style="color:${g[2]}">${sum(g[0])}</td>`).join('')}<td class="tot">${total}</td><td>${wkPct(sum('done'),total)}</td></tr></tbody>`;
+    `<thead><tr><th>Week (Mon – Sun)</th>${WK_GROUPS.map(g=>`<th style="color:${g[2]}" title="${g[3]}">${g[1]}</th>`).join('')}<th>Total</th><th>% Completed</th><th style="color:var(--navy)">Renewals</th></tr></thead><tbody>` +
+    W.map((w,i) => `<tr class="wk-row ${w.cur?'wk-cur':''}${i>=4?' wk-old':''}" ${i>=4?'style="display:none"':''} onclick="const d=document.getElementById('wk-p${i}');d.style.display=d.style.display==='none'?'':'none';if(d.style.display==='')loadWeekRemarks(d)"><td>${(w.total||w.ren)?'▸ ':''}${wkLabel(w)}${tag(w)}</td>${WK_GROUPS.map(g=>`<td>${num(w[g[0]], g[2])}</td>`).join('')}<td class="tot">${w.total}</td><td>${wkPct(w.done,w.total)}</td><td>${num(w.ren, 'var(--navy)')}</td></tr>
+      <tr class="wk-detail" id="wk-p${i}" style="display:none"><td colspan="${WK_GROUPS.length+4}">${w.total ? people(w) : (w.ren ? '' : 'No applications this week.')}${renewalsList(w)}</td></tr>`).join('') +
+    (W.length > 4 ? `<tr class="wk-more" onclick="toggleOlderWeeks(this)"><td colspan="${WK_GROUPS.length+4}"><span class="wk-arrow">▸</span> Show earlier weeks (${W.length-4})</td></tr>` : '') +
+    `<tr class="wk-all"><td>All weeks</td>${WK_GROUPS.map(g=>`<td style="color:${g[2]}">${sum(g[0])}</td>`).join('')}<td class="tot">${total}</td><td>${wkPct(sum('done'),total)}</td><td style="color:var(--navy)">${sum('ren')}</td></tr></tbody>`;
   const z = v => v ? v : '<span class="wk-zero">0</span>';
   document.getElementById('wk-form').innerHTML =
     `<thead><tr><th>Week (Mon – Sun)</th><th>Total</th><th>Booking Engine</th><th>Formsite International</th><th>Formsite Domestic</th></tr></thead><tbody>` +
@@ -1879,9 +1893,9 @@ function renderWeeklyPage(){
 function downloadWeeklyCSV(){
   const W = weeklyData(); if(!W.length){ toast('No applications to download'); return; }
   const q = v => '"' + String(v).replace(/"/g,'""') + '"';
-  const head = ['Week starting (Mon)','Week ending (Sun)','Total', ...WK_GROUPS.map(g=>g[1]), '% Completed','% Dropped','Booking Engine','Formsite International','Formsite Domestic','Where from'];
+  const head = ['Week starting (Mon)','Week ending (Sun)','Total', ...WK_GROUPS.map(g=>g[1]), '% Completed','% Dropped','Booking Engine','Formsite International','Formsite Domestic','Where from','Renewals'];
   const lines = [head.map(q).join(',')].concat(W.map(w => [wkFmtY(w.m), wkFmtY(w.sun), w.total, ...WK_GROUPS.map(g=>w[g[0]]), wkPct(w.done,w.total), wkPct(w.drop,w.total), w.be, w.fi, w.fd,
-    Object.entries(w.leads).map(([k,v])=>k+' ('+v+')').join('; ')].map(q).join(',')));
+    Object.entries(w.leads).map(([k,v])=>k+' ('+v+')').join('; '), w.ren].map(q).join(',')));
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['﻿' + lines.join('\r\n')], { type:'text/csv' }));
   a.download = `weekly-applications-${currentProperty==='boston'?'boston':'new-york'}-${nyDateISO(new Date())}.csv`;
