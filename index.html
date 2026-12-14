@@ -1759,16 +1759,17 @@ async function loadWeekRemarks(row){
   const cells = [...row.querySelectorAll('td.wk-rem')];
   if(!cells.length || row.dataset.remLoaded) return;
   row.dataset.remLoaded = '1';
-  const refs = [...new Set(cells.map(c => c.dataset.ref))];
+  const refs = [...new Set(cells.flatMap(c => groupRefsOf(c.dataset.ref)))];   // room-mates too: remarks are shared
   try{
     const res = await sbGet(`/rest/v1/staff_history?select=ref_number,entry_type,content,staff_name,created_at&entry_type=in.(remark,fomo)&ref_number=in.(${refs.map(r=>encodeURIComponent('"'+r.replace(/"/g,'')+'"')).join(',')})&order=created_at.desc`);
     const rows = res.ok ? await res.json() : [];
     cells.forEach(c => {
       const type = c.classList.contains('wk-fomo') ? 'fomo' : 'remark';
-      const mine = rows.filter(h => h.ref_number === c.dataset.ref && h.entry_type === type);
+      const who = type === 'remark' ? groupRefsOf(c.dataset.ref) : [c.dataset.ref];
+      const mine = rows.filter(h => who.includes(h.ref_number) && h.entry_type === type);
       if(!mine.length){ c.innerHTML = '<span class="wk-zero">—</span>'; return; }
       const h = mine[0];
-      c.innerHTML = `<div class="wk-remtxt">${esc(h.content.replace(/^(💬|🔥) /,''))}</div><div class="wk-sub2">${fmtDate(h.created_at)} · ${esc(h.staff_name||'')}${mine.length > 1 ? ` · +${mine.length-1} earlier` : ''}</div>`;
+      c.innerHTML = `<div class="wk-remtxt">${esc(h.content.replace(/^(💬|🔥) /,''))}</div><div class="wk-sub2">${fmtDate(h.created_at)} · ${esc(h.staff_name||'')}${type === 'remark' ? forWhom(h, c.dataset.ref) : ''}${mine.length > 1 ? ` · +${mine.length-1} earlier` : ''}</div>`;
     });
   }catch(e){
     row.dataset.remLoaded = '';
@@ -1893,17 +1894,28 @@ function loadLatestNotes(force){
 }
 function noteSaved(ref, type, content){
   const e = latestNotes[ref] = latestNotes[ref] || {};
-  e[type] = { ref_number: ref, entry_type: type, content, staff_name: currentStaff, created_at: new Date().toISOString() };
+  e[type] = { ref_number: ref, entry_type: type, content, staff_name: currentStaff, created_at: new Date().toISOString() };   // ref kept for "· for <name>"
   e[type+'Count'] = (e[type+'Count']||0) + 1;
 }
+// Linked (combined) reservations share one set of Remarks/Comments: everyone in the group sees the group's remarks
+function groupRefsOf(ref){ const g = linkedGroups()[ref]; return g ? g.members : [ref]; }
+function personName(ref){ const a = apps.find(x => x.ref_number === ref); return a ? ((a.first_name||'') + ' ' + (a.last_name||'')).trim() : ref; }
+function groupNotes(ref, type){
+  if(type !== 'remark') return latestNotes[ref] || {};
+  let h = null, n = 0;
+  groupRefsOf(ref).forEach(r => { const e = latestNotes[r] || {}; n += e.remarkCount || 0; if(e.remark && (!h || new Date(e.remark.created_at) > new Date(h.created_at))) h = e.remark; });
+  return { remark: h, remarkCount: n };
+}
+// "· for Ben Lee" when the remark was written on a room-mate's application
+const forWhom = (h, ref) => h && h.ref_number && h.ref_number !== ref ? ` · for ${esc(personName(h.ref_number))}` : '';
 function latestNoteCell(ref, type){
-  const e = latestNotes[ref] || {}, h = e[type];
+  const e = groupNotes(ref, type), h = e[type];
   const tab = type === 'fomo' ? 'fomo' : 'remarks';
   const open = `event.stopPropagation();openPanel('${escJs(ref)}');switchTab('${tab}')`;
   if(!h) return `<td class="note-cell" onclick="${open}" title="Add in the panel"><span class="cell-val empty">—</span></td>`;
   const text = String(h.content||'').replace(/^(💬|🔥) /,'');
   const more = e[type+'Count'] > 1 ? ` · +${e[type+'Count']-1}` : '';
-  return `<td class="note-cell" onclick="${open}" title="${esc(text)}"><div class="note-txt">${esc(text)}</div><div class="note-meta">${fmtDate(h.created_at)} · ${esc(h.staff_name||'')}${more}</div></td>`;
+  return `<td class="note-cell" onclick="${open}" title="${esc(text)}"><div class="note-txt">${esc(text)}</div><div class="note-meta">${fmtDate(h.created_at)} · ${esc(h.staff_name||'')}${type === 'remark' ? forWhom(h, ref) : ''}${more}</div></td>`;
 }
 // Copy one row of the table to paste into an email, as text: one line per column ("Unit: 143 3FL").
 // Takes exactly what's shown, so it always matches the screen.
@@ -2105,11 +2117,11 @@ function flFeeCell(a, kind, due, paidAt, d){
 // Finish Line "Remarks/Comments": the same remarks as the applicant's Remarks/Comments tab. Shows the latest one;
 // clicking lets staff type a new remark, which is added to that tab (with their name and the time), not a separate note.
 function flRemarkCell(ref){
-  const e = latestNotes[ref] || {}, h = e.remark;
+  const e = groupNotes(ref, 'remark'), h = e.remark;
   const text = h ? String(h.content||'').replace(/^💬 /,'') : '';
   const more = e.remarkCount > 1 ? ` · +${e.remarkCount-1}` : '';
   return `<td class="note-cell" onclick="addFLRemark(this,'${escJs(ref)}')" title="${h ? esc(text) + ' — click to add a new remark' : 'Click to add a remark'}">${h
-    ? `<div class="note-txt">${esc(text)}</div><div class="note-meta">${fmtDate(h.created_at)} · ${esc(h.staff_name||'')}${more}</div>`
+    ? `<div class="note-txt">${esc(text)}</div><div class="note-meta">${fmtDate(h.created_at)} · ${esc(h.staff_name||'')}${forWhom(h, ref)}${more}</div>`
     : '<span class="cell-val empty">—</span>'}</td>`;
 }
 function addFLRemark(td, ref){
@@ -2485,7 +2497,14 @@ function applicationsPageRows(){
 // (the shared apartment, e.g. "143 3" for 143 3FL / 3RL / 3RR, or a surname when there's no unit yet).
 const GROUP_COLOUR = '#7c3aed';   // one colour (purple) for every group
 let groupFilter = null;           // group id shown on its own, or null for everyone
+// Worked out once and reused for a moment (a table asks for it for every row)
+let _groupsCache = null, _groupsKey = '';
 function linkedGroups(){
+  const key = linkedReservations.length + '|' + apps.length + '|' + Math.floor(Date.now() / 1000);
+  if(_groupsCache && _groupsKey === key) return _groupsCache;
+  _groupsKey = key; return (_groupsCache = buildLinkedGroups());
+}
+function buildLinkedGroups(){
   const parent = {};
   const find = x => { while(parent[x] !== x){ parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
   const add = x => { if(!(x in parent)) parent[x] = x; };
@@ -2770,7 +2789,7 @@ function openPanel(ref, fresh){
 
   Promise.all([fetchHistory(ref), ...olderRefs.map(r=>fetchHistory(r))]).then(results=>{
     const histEntries = results.flat().sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
-    renderRemarksList(histEntries);
+    loadGroupRemarks(ref, histEntries).then(rem => { if(selectedRef === ref) renderRemarksList(rem); });
     renderFomoList(histEntries);
     const tl = document.getElementById('tl-list');
     if(!histEntries.length){
@@ -3168,9 +3187,9 @@ async function saveRemarks(){
   await insertHistory(selectedRef, 'remark', '💬 ' + text);
   noteSaved(selectedRef, 'remark', '💬 ' + text);
   document.getElementById('remarks-text').value = '';
-  // Refresh remarks list
-  const histEntries = await fetchHistory(selectedRef);
-  renderRemarksList(histEntries);
+  // Refresh remarks list (with room-mates' remarks)
+  const ref = selectedRef;
+  renderRemarksList(await loadGroupRemarks(ref, await fetchHistory(ref)));
   toast('Remark saved ✓');
 }
 
@@ -3197,16 +3216,24 @@ function renderFomoList(histEntries){
     </div>`).join('');
 }
 
+// This applicant's remarks plus those written on linked room-mates' applications, newest first
+async function loadGroupRemarks(ref, own){
+  const mates = groupRefsOf(ref).filter(r => r !== ref);
+  const theirs = (await Promise.all(mates.map(r => fetchHistory(r)))).flat().filter(h => h.entry_type === 'remark');
+  return [...own.filter(h => h.entry_type === 'remark'), ...theirs].sort((a,b) => new Date(b.created_at) - new Date(a.created_at));
+}
 function renderRemarksList(histEntries){
   const list = document.getElementById('remarks-list');
   if(!list) return;
   const remarks = histEntries.filter(h=>h.entry_type==='remark');
-  if(!remarks.length){ list.innerHTML='<div style="color:var(--t3);font-size:12px">No remarks yet.</div>'; return; }
-  list.innerHTML = remarks.map(h=>`
+  const mates = selectedRef ? groupRefsOf(selectedRef).filter(r => r !== selectedRef) : [];
+  const note = mates.length ? `<div style="font-size:11.5px;color:#7c3aed;margin-bottom:8px">🔗 Combined reservation — remarks for ${mates.map(r => esc(personName(r))).join(', ')} show here too</div>` : '';
+  if(!remarks.length){ list.innerHTML = note + '<div style="color:var(--t3);font-size:12px">No remarks yet.</div>'; return; }
+  list.innerHTML = note + remarks.map(h=>`
     <div class="tl-item">
       <div class="tl-dot note"></div>
       <div><div class="tl-t" style="white-space:pre-wrap">${esc(h.content.replace(/^💬 /,''))}</div>
-      <div class="tl-d">${fmtDateTime(h.created_at)} · <strong>${esc(h.staff_name)}</strong></div></div>
+      <div class="tl-d">${fmtDateTime(h.created_at)} · <strong>${esc(h.staff_name)}</strong>${forWhom(h, selectedRef)}</div></div>
     </div>`).join('');
 }
 
