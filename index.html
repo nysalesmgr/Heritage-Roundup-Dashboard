@@ -3521,7 +3521,10 @@ function passportVisualZone(text){
 }
 function genderFromID(text){
   // "SEX F", "GENDER: M", and a licence field number stuck to the label ("15SEX F")
-  const m = String(text||'').toUpperCase().match(/(?:^|[^A-Z])(?:SEX|GENDER)\s*[:.]?\s*(?:\d{1,2}\s*)?([MF])\b/);
+  const T = String(text||'').toUpperCase();
+  // …and a line where the scan garbled the label but kept the letter: "15 SEX M" read as "16X M" or "15 EX F"
+  const m = T.match(/(?:^|[^A-Z])(?:SEX|GENDER)\s*[:.]?\s*(?:\d{1,2}\s*)?([MF])\b/)
+         || T.match(/(?:^|\n)\s*\d{1,2}\s*(?:S?E?X)\s*[:.]?\s*([MF])\s*(?=\n|$)/);
   return m ? (m[1]==='M' ? 'Male' : 'Female') : '';
 }
 
