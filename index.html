@@ -525,8 +525,10 @@ td.note-cell{min-width:170px;max-width:240px;white-space:normal;cursor:pointer;v
 <!-- ADD APPLICATION MODAL -->
 <div id="add-app-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:500;align-items:center;justify-content:center;overflow-y:auto">
   <div style="background:var(--card);border-radius:14px;padding:28px 32px;width:520px;max-width:95%;margin:20px auto">
-    <div style="font-family:'Cormorant Garamond',serif;font-size:22px;font-weight:500;margin-bottom:20px">Add Application</div>
+    <div style="font-family:'Cormorant Garamond',serif;font-size:22px;font-weight:500;margin-bottom:20px" id="aa-title">Add Application</div>
     <div class="igrid" style="gap:12px;margin-bottom:12px">
+      <div class="igrid full" id="aa-type-wrap" style="grid-column:1/-1;display:none"><div class="il-l">Applicant type *</div>
+        <select id="aa-type" class="notes-area" style="min-height:0;padding:7px 10px"><option value="NY International">International</option><option value="NY Domestic">Domestic</option></select></div>
       <div><div class="il-l">First Name *</div><input id="aa-first" class="notes-area" style="min-height:0;padding:7px 10px" placeholder="First name"></div>
       <div><div class="il-l">Last Name *</div><input id="aa-last" class="notes-area" style="min-height:0;padding:7px 10px" placeholder="Last name"></div>
       <div><div class="il-l">Email *</div><input id="aa-email" class="notes-area" style="min-height:0;padding:7px 10px" placeholder="Email"></div>
@@ -1015,7 +1017,7 @@ function switchProperty(p){
   document.getElementById('sb-prop-label').textContent = p==='boston' ? 'Boston' : 'New York';
   document.getElementById('ov-title').textContent = p==='boston' ? 'Boston — Overview' : 'New York — Overview';
   document.getElementById('apps-title').textContent = p==='boston' ? 'Boston — Current active applications' : 'New York — Current active applications';
-  document.getElementById('add-app-btn').style.display = p==='boston' ? 'block' : 'none';
+  document.getElementById('add-app-btn').style.display = 'block';   // both cities
   document.getElementById('apps-tbody').innerHTML = '<tr class="loading-row"><td colspan="7">Loading…</td></tr>';
   closePanel();
   loadApps();
@@ -1108,7 +1110,8 @@ async function linkLicenseePairs(){
 async function loadBostonApps(pre){
   try {
     const res = await pre.be;
-    if(res.ok){ const rows=await res.json(); rows.forEach(r=>{
+    // A Boston entry moved to New York (added in the wrong city) is kept in the table but not shown in Boston
+    if(res.ok){ const rows=(await res.json()).filter(r => r.status !== 'Moved to NY'); rows.forEach(r=>{
       const raw = r.raw_data || {};
       // Parse occupants_details for documents
       let occ = [];
@@ -2118,6 +2121,10 @@ function appRow(a, showReservation=false, groups=linkedGroups()){
 function openAddApplication(){
   ['aa-first','aa-last','aa-email','aa-phone','aa-college','aa-apt','aa-movein','aa-moveout','aa-rate','aa-occ','aa-plan'].forEach(id=>{ document.getElementById(id).value=''; });
   document.getElementById('aa-err').textContent='';
+  const ny = currentProperty === 'newyork';
+  document.getElementById('aa-title').textContent = 'Add Application — ' + (ny ? 'New York' : 'Boston');
+  document.getElementById('aa-type-wrap').style.display = ny ? '' : 'none';
+  document.getElementById('aa-apt').placeholder = ny ? 'Unit, e.g. 308E 4FL' : 'e.g. Two Bedroom — 01';
   document.getElementById('add-app-modal').style.display='flex';
 }
 function closeAddApplication(){ document.getElementById('add-app-modal').style.display='none'; }
@@ -2132,8 +2139,28 @@ async function saveNewApplication(){
     document.getElementById('aa-err').textContent='Please fill in First Name, Last Name, Email, Move-in and Move-out.';
     return;
   }
-  // Generate ref number BOS-YYMMDDXX
   const [ny_y, ny_m, ny_d] = todayNY().split('-');
+  // New York: saved like a New York form application (International / Domestic), its details in the dashboard fields
+  if(currentProperty === 'newyork'){
+    const ref = 'NY-' + ny_y.slice(2) + ny_m + ny_d + String(Math.floor(Math.random()*99)+1).padStart(2,'0');
+    const res = await fetch(`${SUPABASE_URL}/rest/v1/formsite_submissions`, {
+      method:'POST', headers:{...SB_HEADERS,'Content-Type':'application/json','Prefer':'return=minimal'},
+      body: JSON.stringify({ ref_number: ref, source: document.getElementById('aa-type').value, first_name: first, last_name: last, email,
+        phone: document.getElementById('aa-phone').value.trim() || null, college: document.getElementById('aa-college').value.trim() || null,
+        status: 'Pending Review', raw_data: { '81': movein, '82': moveout, note: 'Added by ' + (currentStaff || 'staff') + ' on the dashboard' } })
+    });
+    if(!res.ok){ document.getElementById('aa-err').textContent = 'Error saving: ' + await res.text(); return; }
+    const extra = { move_in: movein, move_out: moveout, formsite_status: 'Pending Review' };
+    const unit = document.getElementById('aa-apt').value.trim(), rate = document.getElementById('aa-rate').value.trim(), plan = document.getElementById('aa-plan').value.trim();
+    if(unit) extra.unit = unit; if(rate) extra.monthly_rent = formatMoney(rate); if(plan) extra.payment_plan = normalisePlan(plan) || plan;
+    editableCache[ref] = { property: 'newyork' };
+    setNYData(ref, extra);
+    closeAddApplication();
+    await loadApps(false);
+    toast('Application added ✓ — Ref: ' + ref);
+    return;
+  }
+  // Boston: ref number BOS-YYMMDDXX
   const ref = 'BOS-' + ny_y.slice(2) + ny_m + ny_d + String(Math.floor(Math.random()*99)+1).padStart(2,'0');
 
   const payload = {
