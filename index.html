@@ -1440,7 +1440,12 @@ function renderRenewalsPage(){
   const tbody = document.getElementById('renewals-page-tbody');
   if(!tbody) return;
   const sf = (document.getElementById('renewal-status-filter')||{}).value || 'all';
-  const filtered = sf==='all' ? renewalRows : renewalRows.filter(r=>(r.renewal_status||'Active')===sf);
+  // Ordered by agreement date, earliest first; rows without an agreement date go to the bottom (then by date added)
+  const filtered = (sf==='all' ? renewalRows : renewalRows.filter(r=>(r.renewal_status||'Active')===sf)).slice().sort((x,y)=>{
+    const ax = x.agr_date ? rmsISODate(x.agr_date) || x.agr_date : '', ay = y.agr_date ? rmsISODate(y.agr_date) || y.agr_date : '';
+    if(ax !== ay){ if(!ax) return 1; if(!ay) return -1; return ax < ay ? -1 : 1; }
+    return String(x.created_at||'') < String(y.created_at||'') ? -1 : 1;
+  });
   const countEl = document.getElementById('renewal-count');
   if(countEl) countEl.textContent = filtered.length + ' of ' + renewalRows.length;
   if(!filtered.length){ tbody.innerHTML=`<tr class="loading-row"><td colspan="14">No renewals yet</td></tr>`; return; }
