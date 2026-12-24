@@ -1449,7 +1449,22 @@ function renderRenewalsPage(){
   const countEl = document.getElementById('renewal-count');
   if(countEl) countEl.textContent = filtered.length + ' of ' + renewalRows.length;
   if(!filtered.length){ tbody.innerHTML=`<tr class="loading-row"><td colspan="14">No renewals yet</td></tr>`; return; }
-  tbody.innerHTML = filtered.map(r=>`
+  // Option fee paid but balance not yet paid → moved into its own section below, one per balance due date,
+  // so the new / still-moving renewals stay at the top
+  const waiting = r => r.option_fee_paid_at && !r.balance_fee_paid_at;
+  const top = filtered.filter(r => !waiting(r));
+  const groups = {};
+  filtered.filter(waiting).forEach(r => { const k = r.balance_fee_due ? (rmsISODate(r.balance_fee_due) || r.balance_fee_due) : ''; (groups[k] = groups[k] || []).push(r); });
+  const keys = Object.keys(groups).sort((x,y) => !x ? 1 : !y ? -1 : (x < y ? -1 : 1));
+  const head = (text, n, colour) => `<tr class="rn-section"><td colspan="14" style="background:${colour}0f;border-top:2px solid ${colour};border-bottom:1px solid ${colour}33;padding:9px 12px;font-size:11.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:${colour}">${text} <span style="font-weight:500;color:var(--t3);text-transform:none;letter-spacing:0">· ${n}</span></td></tr>`;
+  let html = '';
+  if(keys.length) html += head('New / in progress', top.length, '#1e3a5f');
+  html += top.length ? top.map(renewalRowHtml).join('') : (keys.length ? `<tr class="loading-row"><td colspan="14">Nothing new right now</td></tr>` : '');
+  keys.forEach(k => { html += head(`Option fee paid — waiting on balance due ${k ? fmtDate(k) : '(no date set)'}`, groups[k].length, '#b91c1c') + groups[k].map(renewalRowHtml).join(''); });
+  tbody.innerHTML = html;
+}
+function renewalRowHtml(r){
+  return `
     <tr>
       <td class="editable-cell" onclick="editRenewalCell(this,'${escJs(r.id)}','reservation_no','text')"><span class="cell-val${!r.reservation_no?' empty':''}">${esc(r.reservation_no||'—')}</span></td>
       ${renewalNameCell(r)}
@@ -1467,7 +1482,7 @@ function renderRenewalsPage(){
         ? `<button class="btn" style="background:var(--payrcvd-bg);color:var(--payrcvd);font-size:11px" onclick="setRenewalStatus('${escJs(r.id)}','Payment Received')">Payment Received</button>`
         : `<span class="badge paymentreceived">Payment Received</span>`}</td>
       <td><span style="color:var(--rej);cursor:pointer;font-size:12px" onclick="deleteRenewal('${escJs(r.id)}')">✕</span></td>
-    </tr>`).join('');
+    </tr>`;
 }
 
 // Option Fee / Balance Fee: the due date (click to edit) and a tick for "paid" — ticking saves the date it was ticked
