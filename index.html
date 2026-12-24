@@ -1606,7 +1606,21 @@ function renderRenewals(){
   if(!tbody) return;
   const active = renewalRows.filter(r=>(r.renewal_status||'Active')==='Active');
   if(!active.length){ tbody.innerHTML=`<tr class="loading-row"><td colspan="10">No active renewals</td></tr>`; return; }
-  tbody.innerHTML = active.map(r=>`
+  // Same order and sections as the Renewals page: by agreement date; option fee paid & balance unpaid → own section per due date
+  const agr = r => r.agr_date ? (rmsISODate(r.agr_date) || r.agr_date) : '';
+  const sorted = active.slice().sort((x,y)=>{ const ax=agr(x), ay=agr(y); if(ax!==ay){ if(!ax) return 1; if(!ay) return -1; return ax<ay?-1:1; } return String(x.created_at||'')<String(y.created_at||'')?-1:1; });
+  const waiting = r => r.option_fee_paid_at && !r.balance_fee_paid_at;
+  const top = sorted.filter(r => !waiting(r)), groups = {};
+  sorted.filter(waiting).forEach(r => { const k = r.balance_fee_due ? (rmsISODate(r.balance_fee_due) || r.balance_fee_due) : ''; (groups[k] = groups[k] || []).push(r); });
+  const keys = Object.keys(groups).sort((x,y) => !x ? 1 : !y ? -1 : (x < y ? -1 : 1));
+  const head = (text, n, colour) => `<tr class="rn-section"><td colspan="10" style="background:${colour}0f;border-top:2px solid ${colour};border-bottom:1px solid ${colour}33;padding:9px 12px;font-size:11.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:${colour}">${text} <span style="font-weight:500;color:var(--t3);text-transform:none;letter-spacing:0">· ${n}</span></td></tr>`;
+  let html = keys.length ? head('New / in progress', top.length, '#1e3a5f') : '';
+  html += top.length ? top.map(overviewRenewalRow).join('') : (keys.length ? `<tr class="loading-row"><td colspan="10">Nothing new right now</td></tr>` : '');
+  keys.forEach(k => { html += head(`Option fee paid — waiting on balance due ${k ? fmtDate(k) : '(no date set)'}`, groups[k].length, '#b91c1c') + groups[k].map(overviewRenewalRow).join(''); });
+  tbody.innerHTML = html;
+}
+function overviewRenewalRow(r){
+  return `
     <tr>
       <td class="editable-cell" onclick="editRenewalCell(this,'${escJs(r.id)}','reservation_no','text')"><span class="cell-val${!r.reservation_no?' empty':''}">${esc(r.reservation_no||'—')}</span></td>
       ${renewalNameCell(r)}
@@ -1618,7 +1632,7 @@ function renderRenewals(){
       ${renewalFeeCell(r,'balance_fee')}
       <td class="editable-cell" onclick="editRenewalCell(this,'${escJs(r.id)}','remarks','text')"><span class="cell-val${!r.remarks?' empty':''}">${esc(r.remarks||'—')}</span></td>
       <td><span style="color:var(--rej);cursor:pointer;font-size:12px" onclick="deleteRenewal('${escJs(r.id)}')">✕</span></td>
-    </tr>`).join('');
+    </tr>`;
 }
 
 function editRenewalCell(td, id, field, type){
