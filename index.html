@@ -2267,7 +2267,19 @@ function renderFinishLine(){
   const tbody = document.getElementById('finish-line-tbody');
   const agreed = apps.filter(a=>a.status==='Agreement Issued');
   if(!agreed.length){ tbody.innerHTML=`<tr class="loading-row"><td colspan="9">No agreements issued yet</td></tr>`; return; }
-  tbody.innerHTML = agreed.map(a=>{
+  // Same as Renewals: option fee paid but balance not yet paid → own section below, one per balance due date
+  const flPayDue = a => { const d = getNYData(a.ref_number); return d.payment_due || getPaymentDueDate(a.ref_number) || ''; };
+  const waiting = a => { const d = getNYData(a.ref_number); return d.option_fee_paid_at && !d.payment_paid_at; };
+  const top = agreed.filter(a => !waiting(a)), groups = {};
+  agreed.filter(waiting).forEach(a => { const v = flPayDue(a), k = v ? (rmsISODate(v) || v) : ''; (groups[k] = groups[k] || []).push(a); });
+  const keys = Object.keys(groups).sort((x,y) => !x ? 1 : !y ? -1 : (x < y ? -1 : 1));
+  const head = (text, n, colour) => `<tr class="rn-section"><td colspan="9" style="background:${colour}0f;border-top:2px solid ${colour};border-bottom:1px solid ${colour}33;padding:9px 12px;font-size:11.5px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:${colour}">${text} <span style="font-weight:500;color:var(--t3);text-transform:none;letter-spacing:0">· ${n}</span></td></tr>`;
+  let html = keys.length ? head('New / in progress', top.length, '#1e3a5f') : '';
+  html += top.length ? top.map(finishLineRowHtml).join('') : (keys.length ? `<tr class="loading-row"><td colspan="9">Nothing new right now</td></tr>` : '');
+  keys.forEach(k => { html += head(`Option fee paid — waiting on balance due ${k ? fmtDate(k) : '(no date set)'}`, groups[k].length, '#b91c1c') + groups[k].map(finishLineRowHtml).join(''); });
+  tbody.innerHTML = html;
+}
+function finishLineRowHtml(a){
     const d = getNYData(a.ref_number);
     const agrDate = getAgreementDate(a.ref_number);
     const agrDateStored = d.agr_date || (agrDate ? agrDate.slice(0,10) : '');
@@ -2283,7 +2295,6 @@ function renderFinishLine(){
       ${flFeeCell(a, 'payment', payDue, d.payment_paid_at, d)}
       ${flRemarkCell(a.ref_number)}
     </tr>`;
-  }).join('');
 }
 
 // Finish Line fees — same as Renewals: Option Fee (N/A unless needed) and Balance / Payment, each with a Paid tick
