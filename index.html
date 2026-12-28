@@ -455,7 +455,6 @@ td.note-cell{min-width:170px;max-width:240px;white-space:normal;cursor:pointer;v
             <select class="fs" id="renewal-status-filter" onchange="renderRenewalsPage()">
               <option value="all">All</option>
               <option value="Active">Active</option>
-              <option value="Payment Received">Payment Received</option>
             </select>
             <span class="fc" id="renewal-count"></span>
           </div>
@@ -483,13 +482,26 @@ td.note-cell{min-width:170px;max-width:240px;white-space:normal;cursor:pointer;v
 
     <!-- COMPLETED PAGE -->
     <div class="view" id="view-completed">
-      <div class="ph"><div><div class="pt">Completed</div><div class="ps-sub">Payment Received / Finalized</div></div></div>
-      <div class="pc"><div class="tc tc-scroll">
+      <div class="ph"><div><div class="pt">Completed</div><div class="ps-sub">Completed new bookings and completed renewals</div></div></div>
+      <div class="pc">
+        <div class="sh"><span class="st" style="color:#15803d">✅ Completed New Bookings <span id="completed-count" style="font-weight:500;color:var(--t3)"></span></span></div>
+        <div class="tc tc-scroll">
         <table>
           <thead><tr><th>Copy</th><th>Date</th><th>Status</th><th>Season</th><th>Applicant</th><th>Source</th><th>Reservation #</th><th>Unit</th><th>Move-in</th><th>Move-out</th><th>Monthly Rent</th><th>VMU Date</th><th>IPT Date</th><th>Remarks/Comments</th><th>FOMO!</th><th>Student Status</th><th>Prev. Accommodation</th><th>Commission %</th><th>Commission Amount</th></tr></thead>
           <tbody id="completed-tbody"><tr class="loading-row"><td colspan="18">No completed applications</td></tr></tbody>
         </table>
-      </div></div>
+        </div>
+        <div class="sh" style="margin-top:28px"><span class="st" style="color:#15803d">🔄 Completed Renewals <span id="renewal-done-count" style="font-weight:500;color:var(--t3)"></span></span></div>
+        <div class="tc tc-scroll">
+          <table>
+            <thead><tr>
+              <th>R#</th><th>Applicant</th><th>Unit</th><th>Move-in</th><th>Move-out</th>
+              <th>Monthly Rent</th><th>Incentives %</th><th>Incentives Amount</th><th>Agreement Date</th><th>Option Fee Due Date</th><th>Balance / Payment Due Date</th><th>Remarks</th><th>Status</th><th></th>
+            </tr></thead>
+            <tbody id="renewals-done-tbody"><tr class="loading-row"><td colspan="14">Loading…</td></tr></tbody>
+          </table>
+        </div>
+      </div>
     </div>
 
     <!-- WEEKLY PAGE -->
@@ -1463,9 +1475,18 @@ function renderRenewalsPage(){
   if(keys.length) html += head('New / in progress', top.length, '#1e3a5f');
   html += top.length ? top.map(renewalRowHtml).join('') : (keys.length ? `<tr class="loading-row"><td colspan="14">Nothing new right now</td></tr>` : '');
   keys.forEach(k => { html += head(`Option fee paid — waiting on balance due ${k ? fmtDate(k) : '(no date set)'}`, groups[k].length, '#b91c1c') + groups[k].map(renewalRowHtml).join(''); });
-  if(done.length){ if(!keys.length && top.length) html = head('New / in progress', top.length, '#1e3a5f') + html;
-    html += head('Completed — payment received', done.length, '#15803d') + done.map(renewalRowHtml).join(''); }
+  if(!top.length && !keys.length) html = `<tr class="loading-row"><td colspan="14">No open renewals — completed ones are on the Completed page</td></tr>`;
   tbody.innerHTML = html;
+  renderCompletedRenewals();
+}
+// Completed page → "Completed Renewals": payment received or balance ticked paid (latest agreement first)
+function renderCompletedRenewals(){
+  const dbody = document.getElementById('renewals-done-tbody');
+  if(!dbody) return;
+  const done = renewalRows.filter(r => (r.renewal_status||'Active')==='Payment Received' || !!r.balance_fee_paid_at)
+    .sort((x,y) => String(y.agr_date||'') < String(x.agr_date||'') ? -1 : 1);
+  dbody.innerHTML = done.length ? done.map(renewalRowHtml).join('') : `<tr class="loading-row"><td colspan="14">No completed renewals yet</td></tr>`;
+  const dc = document.getElementById('renewal-done-count'); if(dc) dc.textContent = '· ' + done.length;
 }
 function renewalRowHtml(r){
   return `
@@ -1610,9 +1631,8 @@ function renderRenewals(){
   if(!tbody) return;
   // Completed = payment received or balance ticked paid → shown in a section at the bottom
   const isDone = r => (r.renewal_status||'Active')==='Payment Received' || !!r.balance_fee_paid_at;
-  const done = renewalRows.filter(r => isDone(r) && (r.renewal_status||'Active')!=='Cancelled');
   const active = renewalRows.filter(r=>(r.renewal_status||'Active')==='Active' && !isDone(r));
-  if(!active.length && !done.length){ tbody.innerHTML=`<tr class="loading-row"><td colspan="10">No active renewals</td></tr>`; return; }
+  if(!active.length){ tbody.innerHTML=`<tr class="loading-row"><td colspan="10">No active renewals</td></tr>`; return; }
   // Same order and sections as the Renewals page: by agreement date; option fee paid & balance unpaid → own section per due date
   const agr = r => r.agr_date ? (rmsISODate(r.agr_date) || r.agr_date) : '';
   const sorted = active.slice().sort((x,y)=>{ const ax=agr(x), ay=agr(y); if(ax!==ay){ if(!ax) return 1; if(!ay) return -1; return ax<ay?-1:1; } return String(x.created_at||'')<String(y.created_at||'')?-1:1; });
@@ -1624,8 +1644,6 @@ function renderRenewals(){
   let html = keys.length ? head('New / in progress', top.length, '#1e3a5f') : '';
   html += top.length ? top.map(overviewRenewalRow).join('') : (keys.length ? `<tr class="loading-row"><td colspan="10">Nothing new right now</td></tr>` : '');
   keys.forEach(k => { html += head(`Option fee paid — waiting on balance due ${k ? fmtDate(k) : '(no date set)'}`, groups[k].length, '#b91c1c') + groups[k].map(overviewRenewalRow).join(''); });
-  if(done.length){ if(!keys.length && top.length) html = head('New / in progress', top.length, '#1e3a5f') + html;
-    html += head('Completed — payment received', done.length, '#15803d') + done.slice().sort((x,y)=>agr(x)<agr(y)?-1:1).map(overviewRenewalRow).join(''); }
   tbody.innerHTML = html;
 }
 function overviewRenewalRow(r){
@@ -1870,7 +1888,11 @@ function renderDropPage(){
 function renderCompletedPage(){
   const tbody = document.getElementById('completed-tbody');
   if(!tbody) return;
-  const completed = apps.filter(a=>a.status==='Payment Received/Finalized' && a._property===currentProperty);
+  // Completed New Bookings: status Payment Received/Finalized, or Agreement Issued with the balance / full payment ticked paid
+  const completed = apps.filter(a=>a._property===currentProperty && (a.status==='Payment Received/Finalized' || (a.status==='Agreement Issued' && getNYData(a.ref_number).payment_paid_at)));
+  const cc = document.getElementById('completed-count'); if(cc) cc.textContent = '· ' + completed.length;
+  renderCompletedRenewals();
+  if(renewalRows.length === 0) loadRenewals().then(renderCompletedRenewals);
   if(!completed.length){ tbody.innerHTML=`<tr class="loading-row"><td colspan="18">No completed applications</td></tr>`; return; }
   const groups = linkedGroups();
   tbody.innerHTML = completed.map(a=>appRow(a, true, groups)).join('');
@@ -2288,7 +2310,7 @@ async function saveNewRenewal(){
 
 function renderFinishLine(){
   const tbody = document.getElementById('finish-line-tbody');
-  const agreed = apps.filter(a=>a.status==='Agreement Issued');
+  const agreed = apps.filter(a=>a.status==='Agreement Issued' && !getNYData(a.ref_number).payment_paid_at);
   if(!agreed.length){ tbody.innerHTML=`<tr class="loading-row"><td colspan="9">No agreements issued yet</td></tr>`; return; }
   // Same as Renewals: option fee paid but balance not yet paid → own section below, one per balance due date
   const flPayDue = a => { const d = getNYData(a.ref_number); return d.payment_due || getPaymentDueDate(a.ref_number) || ''; };
