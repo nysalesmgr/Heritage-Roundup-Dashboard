@@ -330,7 +330,8 @@ td.note-cell{min-width:170px;max-width:240px;white-space:normal;cursor:pointer;v
       <div class="ni" onclick="showView('applications')" id="nav-applications"><span class="ni-icon">☰</span> Current active applications<span class="ni-badge" id="pending-badge">0</span></div>
       <div class="ni" onclick="showView('renewals')" id="nav-renewals"><span class="ni-icon">🔄</span> Renewals</div>
       <div class="ni" onclick="showView('drop')" id="nav-drop"><span class="ni-icon">✕</span> Drop</div>
-      <div class="ni" onclick="showView('completed')" id="nav-completed"><span class="ni-icon">✓</span> Completed</div>
+      <div class="ni" onclick="showView('completed')" id="nav-completed"><span class="ni-icon">✓</span> Completed New Bookings</div>
+      <div class="ni" onclick="showView('completed-renewals')" id="nav-completed-renewals"><span class="ni-icon">✓</span> Completed Renewals</div>
       <div class="ni" onclick="showView('blacklist')" id="nav-blacklist"><span class="ni-icon">🚫</span> Blacklist</div>
       <div class="sb-divider"></div>
       <div class="ni" onclick="loadApps(true)"><span class="ni-icon">↻</span> Refresh</div>
@@ -482,16 +483,21 @@ td.note-cell{min-width:170px;max-width:240px;white-space:normal;cursor:pointer;v
 
     <!-- COMPLETED PAGE -->
     <div class="view" id="view-completed">
-      <div class="ph"><div><div class="pt">Completed</div><div class="ps-sub">Completed new bookings and completed renewals</div></div></div>
+      <div class="ph"><div><div class="pt">Completed New Bookings <span id="completed-count" style="font-size:16px;color:var(--t3)"></span></div><div class="ps-sub">Payment Received / Finalized, or balance / full payment ticked paid</div></div></div>
       <div class="pc">
-        <div class="sh"><span class="st" style="color:#15803d">✅ Completed New Bookings <span id="completed-count" style="font-weight:500;color:var(--t3)"></span></span></div>
         <div class="tc tc-scroll">
         <table>
           <thead><tr><th>Copy</th><th>Date</th><th>Status</th><th>Season</th><th>Applicant</th><th>Source</th><th>Reservation #</th><th>Unit</th><th>Move-in</th><th>Move-out</th><th>Monthly Rent</th><th>VMU Date</th><th>IPT Date</th><th>Remarks/Comments</th><th>FOMO!</th><th>Student Status</th><th>Prev. Accommodation</th><th>Commission %</th><th>Commission Amount</th></tr></thead>
           <tbody id="completed-tbody"><tr class="loading-row"><td colspan="18">No completed applications</td></tr></tbody>
         </table>
         </div>
-        <div class="sh" style="margin-top:28px"><span class="st" style="color:#15803d">🔄 Completed Renewals <span id="renewal-done-count" style="font-weight:500;color:var(--t3)"></span></span></div>
+      </div>
+    </div>
+
+    <!-- COMPLETED RENEWALS PAGE -->
+    <div class="view" id="view-completed-renewals">
+      <div class="ph"><div><div class="pt">Completed Renewals <span id="renewal-done-count" style="font-size:16px;color:var(--t3)"></span></div><div class="ps-sub">Payment received, or balance ticked paid</div></div></div>
+      <div class="pc">
         <div class="tc tc-scroll">
           <table>
             <thead><tr>
@@ -1368,6 +1374,7 @@ function showView(v){
   if(v==='renewals'){ renderRenewalsPage(); }
   if(v==='drop'){ renderDropPage(); }
   if(v==='completed'){ renderCompletedPage(); }
+  if(v==='completed-renewals'){ renderCompletedRenewals(); loadRenewals().then(renderCompletedRenewals); }
   if(v==='weekly'){ renderWeeklyPage(); loadRenewals().then(() => { if(document.getElementById('view-weekly').classList.contains('on')) renderWeeklyPage(); }); }
   if(v==='blacklist'){ renderBlacklistPage(); }
 }
@@ -1891,8 +1898,6 @@ function renderCompletedPage(){
   // Completed New Bookings: status Payment Received/Finalized, or Agreement Issued with the balance / full payment ticked paid
   const completed = apps.filter(a=>a._property===currentProperty && (a.status==='Payment Received/Finalized' || (a.status==='Agreement Issued' && getNYData(a.ref_number).payment_paid_at)));
   const cc = document.getElementById('completed-count'); if(cc) cc.textContent = '· ' + completed.length;
-  renderCompletedRenewals();
-  if(renewalRows.length === 0) loadRenewals().then(renderCompletedRenewals);
   if(!completed.length){ tbody.innerHTML=`<tr class="loading-row"><td colspan="18">No completed applications</td></tr>`; return; }
   const groups = linkedGroups();
   tbody.innerHTML = completed.map(a=>appRow(a, true, groups)).join('');
