@@ -358,6 +358,7 @@ td.note-cell{min-width:170px;max-width:240px;white-space:normal;cursor:pointer;v
         <div><div class="pt" id="ov-title">Overview</div><div class="ps-sub" id="overview-date"></div></div>
       </div>
       <div class="pc">
+        <div id="viewing-reminder"></div>
         <div class="sg">
           <div class="sc"><div class="sc-l">Total</div><div class="sc-v g" id="ov-total">—</div></div>
           <div class="sc"><div class="sc-l" id="ov-pend-label">Pending Review</div><div class="sc-v p" id="ov-pend">—</div></div>
@@ -567,6 +568,8 @@ td.note-cell{min-width:170px;max-width:240px;white-space:normal;cursor:pointer;v
   </div>
 </div>
 <!-- DIAGNOSTICS MODAL -->
+<!-- Today's VMU / IPT reminder pop-up (once a day per city) -->
+<div id="viewing-pop" style="display:none;position:fixed;right:22px;bottom:22px;width:380px;max-width:calc(100vw - 32px);max-height:70vh;overflow-y:auto;background:var(--card);border:1px solid var(--border);border-top:4px solid #1e40af;border-radius:10px;box-shadow:0 12px 36px rgba(0,0,0,.18);z-index:450;padding:16px 18px"></div>
 <div id="diag-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:600;align-items:center;justify-content:center">
   <div style="background:var(--card);border-radius:14px;padding:28px 32px;width:520px;max-width:95%;max-height:80vh;overflow-y:auto">
     <div style="font-family:'Cormorant Garamond',serif;font-size:22px;font-weight:500;margin-bottom:6px">🔍 Dashboard Diagnostics</div>
@@ -1370,7 +1373,7 @@ function showView(v){
   document.getElementById('nav-'+v).classList.add('active');
   if(v==='applications') renderTable();
   if(['applications','drop','completed'].includes(v)) loadLatestNotes();
-  if(v==='overview'){ renderRecent(); renderFinishLine(); renderRenewals(); loadLatestNotes(); }
+  if(v==='overview'){ renderRecent(); renderViewingReminder(); renderFinishLine(); renderRenewals(); loadLatestNotes(); }
   if(v==='renewals'){ renderRenewalsPage(); }
   if(v==='drop'){ renderDropPage(); }
   if(v==='completed'){ renderCompletedPage(); }
@@ -1402,6 +1405,7 @@ function refreshAll(){
   // Same number as the rows on the Applications page (drops and completed live on their own pages)
   document.getElementById('pending-badge').textContent = applicationsPageRows().length;
   renderRecent();
+  renderViewingReminder();
   renderFinishLine();
   renderRenewals();
   if(document.getElementById('view-applications').classList.contains('on')) renderTable();
@@ -2405,6 +2409,61 @@ function editFLFeeDate(el, ref, field){
 }
 
 // ── RECENT TABLE ──────────────────────────────────────────
+// ── Today's VMU / IPT reminder (Overview) ────────────────
+// Viewings dated today, and viewings since the last working day that need a follow-up (Monday looks back to Friday).
+// Shown as a card at the top of the Overview, and as a pop-up the first time the Overview opens each day (per city).
+function viewingReminderLists(){
+  const today = todayNY(), dow = new Date(today + 'T12:00:00Z').getUTCDay();
+  const from = addDaysISO(today, dow === 1 ? -3 : -1);
+  const skip = ['To Drop','Drop Out ($500)','Blacklisted','Rejected'];
+  const todayList = [], followList = [];
+  apps.filter(a => (!a._property || a._property === currentProperty) && !skip.includes(a.status)).forEach(a => {
+    const d = getNYData(a.ref_number);
+    ['vmu','ipt'].forEach(f => String(d[f]||'').split('\n').map(x => toNYDate(x.trim())).filter(Boolean).forEach(day => {
+      const item = { a, kind: f.toUpperCase(), day, unit: d.unit || '' };
+      if(day === today) todayList.push(item); else if(day >= from && day < today) followList.push(item);
+    }));
+  });
+  followList.sort((x,y) => x.day < y.day ? -1 : 1);
+  return { todayList, followList };
+}
+function viewingItemHtml(it, showDay){
+  const a = it.a, col = it.kind === 'VMU' ? '#1e40af' : '#b45309', bg = it.kind === 'VMU' ? '#dbeafe' : '#fef3c7';
+  return `<div onclick="document.getElementById('viewing-pop').style.display='none';openPanel('${escJs(a.ref_number)}')" style="display:flex;align-items:center;gap:8px;padding:6px 0;border-top:1px solid var(--border);cursor:pointer" title="Open ${esc((a.first_name||'')+' '+(a.last_name||''))}">
+    <span style="font-size:10.5px;font-weight:700;padding:2px 7px;border-radius:10px;background:${bg};color:${col}">${it.kind}</span>
+    <span style="font-weight:600;font-size:13px">${esc((a.first_name||'')+' '+(a.last_name||''))}</span>
+    <span style="font-size:12px;color:var(--t3)">${esc(it.unit)}${showDay ? ' · ' + fmtDate(it.day) : ''}</span>
+    <span class="badge ${statusClass(a.status)}" style="margin-left:auto;font-size:10px">${esc(a.status||'')}</span></div>`;
+}
+function viewingReminderBody(L){
+  let h = `<div style="font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#1e40af;margin-bottom:4px">📅 Viewings today · ${L.todayList.length}</div>`;
+  h += L.todayList.length ? L.todayList.map(it => viewingItemHtml(it, false)).join('') : `<div style="font-size:12.5px;color:var(--t3);padding:4px 0 2px">No VMU / IPT today</div>`;
+  if(L.followList.length){
+    h += `<div style="font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#b91c1c;margin:12px 0 4px">🔔 Follow up · ${L.followList.length}</div>`;
+    h += `<div style="font-size:11.5px;color:var(--t3);margin-bottom:2px">Viewings since the last working day — check in with them and add a remark</div>`;
+    h += L.followList.map(it => viewingItemHtml(it, true)).join('');
+  }
+  return h;
+}
+function renderViewingReminder(){
+  const box = document.getElementById('viewing-reminder');
+  if(!box || !Array.isArray(apps) || !apps.length) return;
+  const L = viewingReminderLists();
+  if(!L.todayList.length && !L.followList.length){ box.innerHTML = ''; return; }
+  box.innerHTML = `<div style="background:var(--card);border:1px solid var(--border);border-left:4px solid #1e40af;border-radius:10px;padding:14px 18px;margin-bottom:18px">${viewingReminderBody(L)}</div>`;
+  // Pop-up: once a day per city, while the Overview is on screen
+  if(!document.getElementById('view-overview').classList.contains('on')) return;
+  const key = 'viewingPop|' + currentProperty + '|' + todayNY();
+  let seen = false; try{ seen = localStorage.getItem(key) === '1'; }catch(e){}
+  if(seen) return;
+  const pop = document.getElementById('viewing-pop');
+  pop.innerHTML = `<div style="display:flex;align-items:center;margin-bottom:8px"><b style="font-family:'Cormorant Garamond',serif;font-size:19px;font-weight:600">Reminder — ${currentProperty === 'newyork' ? 'New York' : 'Boston'}</b>
+    <span onclick="document.getElementById('viewing-pop').style.display='none'" style="margin-left:auto;cursor:pointer;color:var(--t3);font-size:16px" title="Close">✕</span></div>${viewingReminderBody(L)}
+    <button class="btn" style="background:var(--navy);color:#fff;margin-top:12px;width:100%;justify-content:center" onclick="document.getElementById('viewing-pop').style.display='none'">Got it</button>`;
+  pop.style.display = 'block';
+  try{ localStorage.setItem(key, '1'); }catch(e){}
+}
+
 function renderRecent(){
   const tbody = document.getElementById('recent-tbody');
   const isNY = currentProperty === 'newyork';
